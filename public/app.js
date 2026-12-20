@@ -188,7 +188,7 @@ function renderAll() {
     const mine = boughtByMe.has(dr.id);
     f.append(el('small', null, 'Day ' + dr.day + ' · ' + (mine ? 'you took this one' : dr.sold ? 'gone' : dr.onStall ? 'on his stall, ' + (dr.price || 3) + ' coins' : dr.listed ? 'in his shop' : 'at his cottage')));
     const row = el('div', 'row');
-    if (!dr.sold) { const b = el('button', 'btn small', 'Buy'); b.type = 'button'; b.onclick = () => take(dr, b); row.append(b); }
+    if (!dr.sold && (dr.onStall || dr.listed)) { const b = el('button', 'btn small', 'Buy'); b.type = 'button'; b.onclick = () => take(dr, b); row.append(b); }
     if (ST.printShopUrl) { const a = el('a', null, 'Buy a real print'); a.href = ST.printShopUrl; a.target = '_blank'; a.rel = 'noopener'; row.append(a); }
     if (row.childNodes.length) f.append(row);
     g.append(f);

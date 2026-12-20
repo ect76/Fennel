@@ -108,13 +108,7 @@ function renderShop() {
     if (!x.sold && ST.kofiUrl) { const a = el('a', 'btn small', 'Buy on Ko-fi'); a.href = ST.kofiUrl; a.target = '_blank'; a.rel = 'noopener'; a.style.textDecoration = 'none'; a.onclick = () => { try { navigator.clipboard.writeText(x.code).catch(() => {}); } catch {} }; a.title = 'Opens Ko-fi; the code ' + x.code + ' is copied for your message'; f.append(a); }
     g.append(f);
   }
-  // everything else he has drawn and still has: anyone can buy it, and he is paid as if by a stranger
-  const listed = new Set((ST.shop || []).map(x => x.ref));
-  for (const d of (ST.drawings || []).filter(d => !d.sold && !listed.has(d.id)).slice().reverse()) {
-    const f = el('figure'), img = el('img'); img.src = '/media/drawings/' + d.id + '.svg'; img.alt = d.title; img.loading = 'lazy'; f.append(img);
-    f.append(el('figcaption', null, d.title)); f.append(el('small', null, 'drawn on day ' + d.day)); f.append(buyButton(d.id)); g.append(f);
-  }
-  if (g.children.length) how.textContent = 'Click Buy and it goes to a buyer, who pays and sends Percy a note. He finds the envelope at the post office.';
+  if (open.length) how.textContent = 'Click Buy and it goes to a buyer, who pays and sends Percy a note. He finds the envelope at the post office.';
   const jw = $('#jobs'); jw.textContent = ''; $('#jobsWrap').hidden = !(ST.commissions || []).length;
   for (const c of ST.commissions || []) {
     const d = el('div', 'note'); d.append(el('q', null, c.text));

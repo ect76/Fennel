@@ -230,6 +230,7 @@ async function buyerNote(title, buyer) {
 async function sellDrawing(b) {
   const d = S.drawings.find(x => x.id === b.id); if (!d) return { error: 'That drawing isn\'t here any more.' };
   if (d.sold) return { error: 'That one has already gone.' };
+  if (!d.listed && !d.onStall && !W.openListings().some(x => x.ref === d.id)) return { error: 'Percy hasn\'t put that one up for sale.' }; // selling is his choice
   const l0 = W.openListings().find(x => x.kind === 'drawing' && x.ref === d.id);
   const pounds = Math.min(500, Math.max(1, Number(b.pounds) || (l0 ? W.pounds(l0.price) : [3, 4, 5, 6, 8][Math.floor(Math.random() * 5)])));
   const coins = Math.round(pounds * config.coinsPerPound), buyer = str(b.from, 40) || pickBuyer();
