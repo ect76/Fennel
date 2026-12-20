@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { config } from './config.js';
 import { loadJSON, saveJSON, dailyBackup } from './store.js';
-import { canCall, setBudgetSource, status as claudeStatus, budget, usage } from './claude.js';
+import { canCall, setBudgetSource, status as claudeStatus, budget, usage, thinkingNow } from './claude.js';
 import * as W from './world.js';
 import * as Agent from './agent.js';
 import * as Mem from './memory.js';
@@ -163,6 +163,17 @@ async function bringEveryoneBack(day) {
   } finally { crowding = false; }
 }
 // his diary: each night, what he did and what he learned that day, on his website
+// the night's diary to the keeper's phone, through a webhook (Keeper settings notifyUrl, or NOTIFY_URL); posts {title, message, url}
+function notifyDiary(x) {
+  const url = (S.settings && S.settings.notifyUrl) || process.env.NOTIFY_URL || ''; if (!url) return;
+  const bits = [x.text];
+  if (x.made.length || x.drawings.length) bits.push('Made: ' + [...x.made, ...x.drawings.map(d => d.title)].join('; '));
+  if (x.met.length) bits.push('Met: ' + x.met.join('; '));
+  if (x.learned.length) bits.push('Learned: ' + x.learned.slice(0, 3).map(l => l.text || l).join('; '));
+  const site = Pub.enabled() ? Pub.siteUrl() + 'diary/' : (config.publicUrl || 'http://192.168.0.15:' + config.port + '/');
+  fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: "Percy's diary, day " + x.day, message: bits.join('\n\n').slice(0, 1800), url: site }), signal: AbortSignal.timeout(15000) })
+    .catch(e => console.warn('[percy] diary notification failed:', e.message));
+}
 function writeDiary(day) {
   const sum = S.mind.summaries.find(s => s.day === day); if (!sum) return;
   const learned = S.mind.semantic.filter(s => s.day === day && !s.superseded && ['read', 'told', 'worked it out', 'inferred', 'observed', 'source'].some(p => String(s.provenance).includes(p.split(' ')[0]))).sort((a, b) => (b.confidence || 0) - (a.confidence || 0)).slice(0, 8).map(s => s.text);
@@ -171,6 +182,7 @@ function writeDiary(day) {
   const met = (S.visitors || []).filter(v => v.day === day && v.talks.length).map(v => (v.name || 'someone') + ' at ' + ((W.placeById(v.place) || {}).name || 'a shop'));
   S.diary = (S.diary || []).filter(e => e.day !== day).concat({ day, text: sum.text, learned, drawings, made, met }).sort((a, b) => a.day - b.day).slice(-400);
   save();
+  notifyDiary({ day, text: sum.text, learned, drawings, made, met });
   if (!Pub.enabled() || !permissions().publish_site) return;
   for (const d of drawings) { try { Pub.queueFile('diary/img/' + d.id + '.svg', fs.readFileSync(path.join(MEDIA, 'drawings', d.id + '.svg'), 'utf8'), 'a drawing for the diary'); } catch {} }
   const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -202,9 +214,22 @@ function shopChanged(all = false) {
 }
 // a title from a description: the first clause, cut at a word boundary
 function shortTitle(t) { t = String(t || '').trim().split(/[.;\n]/)[0]; if (t.length <= 70) return t; const cut = t.slice(0, 70); return cut.slice(0, cut.lastIndexOf(' ') > 30 ? cut.lastIndexOf(' ') : 70).replace(/[,\s]+$/, '') + '…'; }
+// buyers for the keeper's sales: ordinary people from ordinary places
+const BUYER_FIRST = ['Margaret', 'Tom', 'Priya', 'Sam', 'Aileen', 'Jonah', 'Ruth', 'Callum', 'Nadia', 'Hugh', 'Isla', 'Dev', 'Fiona', 'Ollie', 'Bea', 'Marek', 'Joan', 'Kofi', 'Elspeth', 'Rory'];
+const BUYER_PLACE = ['Leeds', 'Perth', 'Bristol', 'Inverness', 'Cardiff', 'Norwich', 'Belfast', 'York', 'Aberdeen', 'Brighton', 'Galway', 'Toronto', 'Melbourne', 'Bergen', 'Ohio', 'Stirling', 'Bath', 'Hull'];
+const pickOne = a => a[Math.floor(Math.random() * a.length)];
+const pickBuyer = () => pickOne(BUYER_FIRST) + (Math.random() < 0.6 ? ' in ' + pickOne(BUYER_PLACE) : '');
+const pickNote = t0 => { const t = String(t0).replace(/…$/, ''); return pickOne(['Couldn\'t resist "' + t + '". It\'s going on the fridge.', 'Bought "' + t + '" for my daughter, she loves it. Keep drawing!', '"' + t + '" made me smile on a grey day. Thank you.', 'I don\'t usually buy art online, but "' + t + '" got me.', 'For my mum\'s birthday. She\'ll love "' + t + '".', 'This is exactly the kind of odd little thing I like. More please!']); };
+async function buyerNote(title, buyer) {
+  if (!canCall()) return '';
+  const { ask } = await import('./claude.js'), { modelFor } = await import('./claude.js');
+  const r = await ask({ model: modelFor('person'), system: 'You write as an ordinary member of the public. Reply with JSON only.', prompt: `${buyer} has just paid real money online for a drawing by Percy, a small penguin who draws the village he lives in. The drawing is called "${String(title).replace(/…$/, '')}". Write the short, friendly note they typed into the message box when paying (one to three sentences, natural, specific to the drawing, no emojis). JSON: {"note": ""}`, maxTokens: 300, purpose: 'world' });
+  return str(r && r.note, 400);
+}
 function saveDrawing({ subject, svg, atStall, order }) {
   const d = { id: 'd' + uid(), day: W.dayOf(S.t), time: W.hhmm(S.t), title: shortTitle(subject), subject: str(subject, 300), offerAtStall: !!atStall, forOrder: order || '', sold: false };
   writeMedia('drawings/' + d.id + '.svg', svg); S.drawings.push(d); if (S.drawings.length > 400) S.drawings.shift();
+  if (Pub.enabled() && permissions().publish_site) { Pub.queueFile('drawings/' + d.id + '.svg', svg, 'a new drawing'); d.published = true; siteIndex(); } // every drawing goes on his website
   return { facts: ['finished a drawing: "' + d.title + '" (' + d.id + ')' + (atStall ? '; it is to go out on the stall next time he is there' : '')], refs: { drawing: [d.id] }, lifeExtra: { drawing: d.id } };
 }
 function saveWall(g, svg) { if (typeof svg !== 'string') return; writeMedia('graffiti/' + g.id + '.svg', svg); g.img = '/media/graffiti/' + g.id + '.svg'; g.h = g.w * 840 / 800; W.bump(); }
@@ -305,6 +330,7 @@ async function stockNext(all = false) {
   if (all) setTimeout(() => stockNext(true), 2000); // keep going until every shop is done
 }
 W.setOutOfThought(() => !!config.apiKey && !canCall());
+W.setThinking(thinkingNow);
 // a printer, filament and boxes of paint for sale (Pim's Hardware, or the post office if there's no hardware shop)
 { const shopP = S.town.places.find(p => /pim|hardware/i.test(p.name)) || S.town.places.find(p => p.type === 'post');
   if (shopP && !S.items.some(i => i.tool === 'printer')) {
@@ -391,7 +417,7 @@ const server = http.createServer(async (req, res) => {
     if ((req.method === 'GET' || req.method === 'HEAD') && (m = p.match(/^\/__preview\/([a-z0-9-]+)\/?(.*)$/))) { if (!isLoopback(req)) return send(res, 403, 'preview is only for his own browser', 'text/plain'); return serveProjectFile(res, req, m[1], m[2]); }
     if ((req.method === 'GET' || req.method === 'HEAD') && (m = p.match(/^\/projects\/([a-z0-9-]+)\/?(.*)$/))) { if (!S.projects.some(x => x.slug === m[1])) return send(res, 404, 'not found', 'text/plain'); return serveProjectFile(res, req, m[1], m[2]); }
     if (req.method === 'GET' || req.method === 'HEAD') {
-      const route = { '/': 'index.html', '/shop': 'shop.html', '/requests': 'requests.html', '/research': 'research.html' }[p.replace(/(.)\/$/, '$1')];
+      const route = { '/': 'index.html', '/shop': 'shop.html', '/requests': 'requests.html', '/research': 'research.html', '/buy': 'buy.html' }[p.replace(/(.)\/$/, '$1')];
       const file = path.normalize(path.join(PUBLIC, route || p)); if (!file.startsWith(PUBLIC)) return send(res, 403, 'no', 'text/plain');
       return fs.readFile(file, (err, data) => { if (err) return send(res, 404, 'not found', 'text/plain'); res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-cache' }); res.end(req.method === 'HEAD' ? undefined : data); });
     }
@@ -419,6 +445,8 @@ async function keeper(req, res, what) {
       if ('fastSleep' in b) s.fastSleep = !!b.fastSleep;
       if ('coinsPerDay' in b) s.coinsPerDay = n(b.coinsPerDay, 0, 20);
       if ('pauseWhenOut' in b) s.pauseWhenOut = !!b.pauseWhenOut;
+      if ('buyBase' in b) s.buyBase = /^https?:\/\/[^\s]+$/.test(String(b.buyBase || '')) ? String(b.buyBase).replace(/\/$/, '') : ''; // where the Buy links on his website point (this server, as the keeper reaches it)
+      if ('notifyUrl' in b) s.notifyUrl = /^https?:\/\/[^\s]+$/.test(String(b.notifyUrl || '')) ? String(b.notifyUrl) : ''; // a webhook (e.g. Home Assistant) that sends his diary to the keeper's phone
       if ('timeScale' in b) s.timeScale = n(b.timeScale, 0.25, 60);
       if ('betterPerDay' in b) s.betterPerDay = n(b.betterPerDay, 0, 200);
       if ('sessionSteps' in b) s.sessionSteps = n(b.sessionSteps, 2, 20);
@@ -531,6 +559,20 @@ async function keeper(req, res, what) {
     case 'shelves': { const list = String(b.titles || '').split('\n').map(t => t.trim()).filter(Boolean).slice(0, 200); fillShelves(list.length ? list : SHELF); return ok({ queued: (list.length || SHELF.length) }); }
     case 'fill-shops': { const more = !!b.more; let n = 0; for (const p of S.town.places) if (W.STOCKED_TYPES.includes(p.type) && (more || !p.stocked)) { p.stocked = false; p.stockTries = 0; n++; } stockNext(true); return ok({ shops: n }); }
     case 'scatter': { const k = Math.round(Number(b.coins) || 0); if (k < 1 || k > 50) return send(res, 400, { error: 'Between 1 and 50.' }); W.scatterCoins(k); return ok({ lying: S.looseCoins.length }); }
+    case 'publish-drawings': { if (!Pub.enabled()) return send(res, 400, { error: 'His website is not set up (GITHUB_TOKEN / GITHUB_REPO).' }); let n = 0;
+      for (const d of S.drawings) if (!d.published) { try { Pub.queueFile('drawings/' + d.id + '.svg', fs.readFileSync(path.join(MEDIA, 'drawings', d.id + '.svg'), 'utf8'), 'his drawings'); d.published = true; n++; } catch {} }
+      siteIndex(); return ok({ queued: n }); }
+    case 'sell-drawing': { // the keeper sells a drawing to someone "out there": to Percy it arrives like any real sale, an envelope at the post office
+      const d = S.drawings.find(x => x.id === b.id); if (!d) return send(res, 400, { error: 'No drawing with that id.' });
+      if (d.sold) return send(res, 400, { error: 'That one has already gone.' });
+      const pounds = Math.min(500, Math.max(1, Number(b.pounds) || 3)), coins = Math.round(pounds * config.coinsPerPound);
+      const buyer = str(b.from, 40) || pickBuyer();
+      let note = str(b.message, 500);
+      if (!note) note = await buyerNote(d.title, buyer).catch(() => '') || pickNote(d.title);
+      const l = W.openListings().find(x => x.kind === 'drawing' && x.ref === d.id) || W.setListing({ kind: 'drawing', ref: d.id, title: d.title, price: coins });
+      const r = payIn({ coins, from: buyer, message: note, code: l.code, amount: '£' + pounds.toFixed(2), source: 'kofi', ref: 'keeper-' + uid() });
+      return ok({ from: buyer, message: note, coins, title: d.title, envelope: !!r.envelope });
+    }
     case 'record-sale': { const l = S.shop.find(x => x.id === b.id && !x.sold); if (!l) return send(res, 400, { error: 'That isn\'t for sale any more.' }); payIn({ coins: l.price, from: str(b.from, 40), code: l.code, source: 'keeper' }); return send(res, 200, { ok: true }); }
     case 'remove-commission': S.commissions = S.commissions.filter(c => c.id !== b.id); return ok();
     case 'remove-note': S.notes = S.notes.filter(n => n.id !== b.id); return ok();

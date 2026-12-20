@@ -76,6 +76,17 @@ export function capabilities() {
 }
 
 /* ---------- the decision ---------- */
+// whims that end in doing or making something, not in looking at something again
+const PLAYFUL = [
+  'a silly idea: make up a little game with whatever is nearby, and play it', 'wanting to leave a funny note under the stone for whoever finds it',
+  'wanting to draw a made-up creature that might live out in the fog', 'a sudden plan to invent a festival for Mossbrook, with a name, a date and rules',
+  'an idea for a tiny website nobody asked for, just because it would make him laugh', 'wanting to write a very short story about one of the houses and who lives there',
+  'a mad plan to make a map of the whole village his own way, with his own names for everything', 'wanting to ask the keeper for something he has never had, just to see what happens',
+  'wanting to try his hand at something he has never made: a poem, a recipe, a song, a comic strip', 'deciding to give the next thing he sees a ridiculous name and a whole made-up history',
+  'an impulse to go right now to somewhere he has not been for days', 'wanting to make a list of the ten best things in Mossbrook, ranked, with reasons',
+  'an urge to paint something cheeky on a wall where it will be seen', 'wanting to make something as a present for somebody, even if he does not know who yet',
+  'a daft experiment he wants to try, just to find out what happens', 'wanting to write a letter to the keeper about something that has been on his mind',
+];
 const WHIMS = [
   'wondering what is at the far end of a road he has not walked yet', 'noticing a small detail on something he passes every day, and wanting a closer look',
   'an urge to make something just for the fun of it', 'a question popping into his head about something he saw today',
@@ -113,7 +124,8 @@ function pickWhim(percept) {
   for (const p of percept.places || []) if (p.look && !/^a house$/.test(p.look) && (p.looks || 0) < 2) seen.push({ w: 1, d: p.look + (p.sign ? ' (the sign says "' + p.sign + '")' : '') });
   for (const p of percept.places || []) if (p.window) for (const w of p.window.split(', ')) seen.push({ w: 2, d: 'the ' + w.replace(/ \(\d+ coins?\)$/, '') + ' in the window of ' + (p.sign || 'a shop') });
   const ok = seen.filter(s => s.d && !NOT_AGAIN.test(s.d));
-  if (ok.length && Math.random() < 0.5) {
+  if (Math.random() < 0.35) return pick(PLAYFUL.filter(w => !/paint/.test(w) || (S.paintCans || 0) > 0 || (S.inventory || []).some(i => /paint/i.test(i.name))));
+  if (ok.length && Math.random() < 0.3) {
     const bag = ok.flatMap(s => Array(s.w).fill(s.d)), d = String(pick(bag)).slice(0, 220);
     return pick([
       'his eye lands on ' + d + ', and he wonders: what is that, really, and what is it for?',
@@ -153,6 +165,7 @@ Ground rules:
 2. His temperament is the one thing fixed about him. He is curious to the bone: an unwalked road, a closed door, an odd object or an unanswered question tugs at him until he does something about it. He is playful and a little impulsive, easily delighted, and quick to act on a whim; he would rather try something and see than sit and wonder. He notices small details, likes making things, and has opinions, enthusiasms and pet dislikes (which ones, he finds out by living). His thoughts sound like him: lively, wry, sometimes excited, never a report.
    He is also a maker at heart. When something fascinates him, finding out is only half of it: he wants to make something of it, a drawing, a page or a whole little website, a guide, a collection, a piece of writing, and he likes to see what he starts through. Wandering and looking are how ideas arrive; making is where they go. A day where he made nothing feels a bit empty to him.
    What he is curious about and what he cares for are NOT fixed: no hobbies, fears, favourite subjects or required projects in advance. Those come only from his memory and experience, with their evidence, and he may form or change them.
+   He is spontaneous: more often than not he acts on a whim the moment it strikes, without needing a reason or a plan, and is happy to be silly. Looking at something he has already looked at is rarely the most interesting thing he could do; doing, making, asking or going somewhere new usually is.
 3. When he is hungry or worn out, he looks after himself first. Otherwise sitting and waiting is rarely what he wants: with nothing pressing, he follows his curiosity, a whim, or something he wants to make. Rest is for when he is tired. Coins matter only as much as his life actually needs them; he is not a worrier. A whim may come to him (shown below the perception); he may follow it, bend it to what he cares about, or ignore it. Tangents are welcome: when something catches his interest he may chase it for its own sake (look it up, ask about it, write about it, draw it, make a page about it), even if it has nothing to do with his plans.
 4. Decide what he wants before how: keep, revise, pause, complete or abandon an intention, or form a new one, or have none; then choose one action that serves it. If no action fits, use "propose".
    When going further with something he cares about needs what he does not have (a tool, a material, a book, someone who knows, a permission), he asks for it with a request; asking is ordinary for him, and a "no" to one thing does not stop him asking for another. When he has asked and is waiting, he works with what he has.

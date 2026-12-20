@@ -3,6 +3,9 @@
 import { config, PRICES, SEARCH_PRICE } from './config.js';
 
 // Today's spending (real calendar day, UTC). Shown on the Budget panel; never shown to Percy as a score.
+// How many calls are out right now: while he is waiting on a thought, the village waits with him (see world.js timeScale)
+export let inFlight = 0;
+export const thinkingNow = () => inFlight > 0;
 export const usage = { day: '', calls: 0, searches: 0, fetches: 0, inTok: 0, outTok: 0, cacheRead: 0, cacheWrite: 0, cost: 0, errors: 0, lastError: '', byPurpose: {}, costBy: {} };
 function rollDay() {
   const d = new Date().toISOString().slice(0, 10);
@@ -116,6 +119,10 @@ export async function chat({ model, system, messages, tools = [], toolChoice = n
       msgs[msgs.length - 1] = { ...last, content: c };
     }
   }
+  inFlight++;
+  try { return await chatInner({ model, sys, msgs, tl, toolChoice, maxTokens, timeoutMs, purpose, think }); } finally { inFlight--; }
+}
+async function chatInner({ model, sys, msgs, tl, toolChoice, maxTokens, timeoutMs, purpose, think }) {
   let choice = toolChoice && !noForce.has(model) ? toolChoice : (toolChoice ? { type: 'auto' } : null);
   const all = []; let cost = 0, stop = '', u0 = {};
   for (let round = 0; round < 4; round++) {

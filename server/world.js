@@ -24,6 +24,20 @@ const AMBIENT = [
   { id: 'lamps', where: 'outdoors', night: true, text: 'the street lamps flicker for a few seconds' },
   { id: 'bell', where: 'anywhere', text: 'a single bell note comes from the direction of the clock tower, off the hour' },
   { id: 'wind', where: 'outdoors', text: 'a gust rattles shutters along the street' },
+  { id: 'kite', where: 'outdoors', text: 'a paper kite drifts over the rooftops, trailing a broken string, and drops out of sight behind the houses' },
+  { id: 'whistle', where: 'outdoors', text: 'far off in the fog someone whistles a few bars of a tune, then stops halfway through' },
+  { id: 'train', where: 'anywhere', text: 'a train whistle sounds from somewhere beyond the fog, long and low' },
+  { id: 'smoke', where: 'outdoors', text: 'a smell of woodsmoke and something sweet, like burnt sugar, drifts down the street' },
+  { id: 'gull', where: 'outdoors', text: 'a gull lands on the nearest chimney and stares straight at him' },
+  { id: 'cat', where: 'outdoors', text: 'a ginger cat trots along a garden wall with something shiny in its mouth' },
+  { id: 'paper', where: 'outdoors', text: 'a sheet of paper with writing on it blows along the road and away round a corner' },
+  { id: 'music', where: 'outdoors', text: 'for a minute, scratchy music from an old record comes from an upstairs window, then the window shuts' },
+  { id: 'stone', where: 'anywhere', text: 'the Humming Stone\'s hum dips, just for a breath, and comes back a little higher' },
+  { id: 'thirteen', where: 'anywhere', text: 'the clock tower strikes, and keeps striking: thirteen times' },
+  { id: 'star', where: 'outdoors', night: true, text: 'a shooting star crosses the gap in the fog overhead' },
+  { id: 'window', where: 'outdoors', night: true, text: 'a light comes on in a house he thought was empty, and goes off again' },
+  { id: 'balloon', where: 'outdoors', text: 'a single red balloon rises slowly out of the fog and keeps going up' },
+  { id: 'bells', where: 'outdoors', text: 'somewhere a bicycle bell rings twice, but no bicycle comes' },
 ];
 
 export let S = null;
@@ -69,9 +83,12 @@ function nameTheVillage(town) { const g = town && town.places.find(p => p.type =
 let outOfThought = () => false, forceRun = false;
 export function setOutOfThought(fn) { outOfThought = fn; }
 export const villageWaiting = () => !forceRun && S && S.settings && S.settings.pauseWhenOut !== false && outOfThought();
+// while he is waiting on a thought (a decision, a step of a sitting) the village waits too: a slow model costs no town time
+let thinking = () => false; export function setThinking(fn) { thinking = fn; }
+export const waitingOnThought = () => !forceRun && S && S.settings && S.settings.waitForThought !== false && thinking();
 export function timeScale() {
   const v = S && S.settings && S.settings.timeScale, base = Number.isFinite(v) && v > 0 ? v : config.timeScale;
-  if (villageWaiting()) return 0;
+  if (villageWaiting() || waitingOnThought()) return 0;
   // asleep, nothing is decided (so nothing is spent): the keeper can let the night pass quickly
   const asleep = S && S.act && S.act.phase === 'do' && (S.act.type === 'sleep' || S.act.type === 'nap');
   return asleep && (S.act.fast || S.settings.fastSleep === true) ? Math.max(base, 60) : base;
@@ -296,6 +313,7 @@ export function skipSleep() {
 }
 export function tick(dt, onIdle) {
   const mins = dt * timeScale() / 60, before = S.t;
+  if (!mins && S.act) return; // the village is holding still (waiting on his thought): nobody walks on either
   S.t += mins;
   const d = dayOf(S.t); if (d !== S.lastDay) newDay(d);
   const h = Math.floor(hourOf(S.t)); if (h !== S.lastHour) { S.lastHour = h; onHour(h, d); }
@@ -332,7 +350,7 @@ function onHour(h, d) {
     S.weather = { kind: next, until: S.t + (3 + Math.random() * 6) * 60, since: S.t };
     if (next !== prev) { wlog('the weather turned ' + next); worldEvent({ kind: 'weather', where: 'outdoors', text: 'the weather turns ' + ({ clear: 'clear', cloudy: 'cloudy', wind: 'windy', fog: 'foggy', snow: 'to snow', rain: 'to rain' })[next] }); }
   }
-  if (Math.random() < 0.05) { const ev = pick(AMBIENT.filter(e => !e.night || isDark(h))); if (ev) { wlog('ambient: ' + ev.text); worldEvent({ kind: 'ambient', where: ev.where, text: ev.text }); } }
+  if (Math.random() < 0.12) { const ev = pick(AMBIENT.filter(e => !e.night || isDark(h))); if (ev) { wlog('ambient: ' + ev.text); worldEvent({ kind: 'ambient', where: ev.where, text: ev.text }); } }
   if (h === 5 && config.growEveryDays > 0 && d > 1 && (d - 1) % config.growEveryDays === 0) growTown('time');
   for (const it of S.items) if (it.restock) it.sold = false;
 }
