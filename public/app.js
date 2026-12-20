@@ -116,7 +116,8 @@ function renderAll() {
   if (!ST) return;
   const st = ST.mindStatus, ms = $('#mindStatus');
   ms.className = 'dot' + (st.mode === 'claude' ? '' : ' off');
-  ms.textContent = { claude: 'Thinking with Claude', paused: 'Thinking paused by the keeper', resting: 'Out of thinking budget for today', rules: 'No Claude connected' }[st.mode] || st.mode;
+  const mind = st.local ? String(st.model || 'a local model').replace(/-GGUF$/i, '') : 'Claude';
+  ms.textContent = st.blocked ? 'Thinking stopped: the model service refused (see Keeper → Budget)' : { claude: 'Thinking with ' + mind, paused: 'Thinking paused by the keeper', resting: 'Out of thinking budget for today', rules: 'No model connected' }[st.mode] || st.mode;
   $('#keeperTab').hidden = !ST.keeper;
   const sl = $('#siteLink'); sl.textContent = ''; if (ST.siteUrl) { sl.append('His website: '); const a = el('a', null, ST.siteUrl.replace(/^https:\/\//, '').replace(/\/$/, '')); a.href = ST.siteUrl; a.target = '_blank'; a.rel = 'noopener'; sl.append(a); }
   const openReq = ST.requests.filter(r => r.status === 'open').length; $('#reqLink').textContent = 'His requests' + (openReq ? ' (' + openReq + ')' : '');
@@ -257,7 +258,7 @@ async function onTap(e, api) {
       endPlacing(); $('#graffitiStatus').textContent = 'Painted. He may notice it when he walks past.'; clearPad(); refreshState(); return;
     }
     const g = api.tapGround(e); if (!g) return;
-    if (p.kind === 'make') { await kpost('make', { ...p.payload, x: g.x, z: g.z }); endPlacing(); $('#makeStatus').textContent = 'Claude is building it. It\'ll appear in a minute or so. He may or may not notice it.'; $('#makeDesc').value = ''; $('#makeImg').value = ''; }
+    if (p.kind === 'make') { await kpost('make', { ...p.payload, x: g.x, z: g.z }); endPlacing(); $('#makeStatus').textContent = 'His world is building it. It\'ll appear in a minute or so. He may or may not notice it.'; $('#makeDesc').value = ''; $('#makeImg').value = ''; }
     if (p.kind === 'build') { await kpost('build', { ...p.payload, x: g.x, z: g.z }); endPlacing(); $('#buildStatus').textContent = 'Built. He hasn\'t found it yet.'; $('#buildName').value = ''; $('#buildDesc').value = ''; }
     refreshState();
   } catch (err) { $('#bannerText').textContent = err.message; }

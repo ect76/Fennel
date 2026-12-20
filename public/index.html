@@ -105,7 +105,7 @@
           <h2 style="margin:0">Budget</h2>
           <p class="hint" id="usageLine"></p>
           <p class="hint" id="costLine"></p>
-          <div class="row"><label class="fld" style="flex:1;min-width:120px">Claude calls per day<input type="number" id="bCalls" min="0" max="5000"></label><label class="fld" style="flex:1;min-width:120px">Spending cap per day ($)<input type="number" id="bSpend" min="0" max="200" step="0.5"></label></div>
+          <div class="row"><label class="fld" style="flex:1;min-width:120px">Model calls per day<input type="number" id="bCalls" min="0" max="5000"></label><label class="fld" style="flex:1;min-width:120px">Spending cap per day ($)<input type="number" id="bSpend" min="0" max="200" step="0.5"></label></div>
           <div class="row"><label class="fld" style="flex:1;min-width:120px">Paid web searches per day<input type="number" id="bSearch" min="0" max="500"></label><label class="fld" style="flex:1;min-width:150px">Search with<select id="bVia"><option value="auto">Automatic (free first)</option><option value="searxng">SearXNG</option><option value="browser">His own browser</option><option value="claude">Claude's web search (1p each)</option></select></label></div>
           <label class="fld">Thinking<select id="bQuality"><option value="economy">Economical (Haiku, cheapest)</option><option value="mixed">Mixed (Haiku, with Sonnet only when he wakes or gets stuck)</option><option value="better">Better (Sonnet, about 20× the cost)</option></select></label>
           <label class="fld" id="bBetterWrap">Sonnet decisions per day (Mixed only; about 2p each)<input type="number" id="bBetter" min="0" max="200"></label>
@@ -122,7 +122,7 @@
         <div class="card" data-g="him"><h2 style="margin:0">Why did he do that?</h2><p class="hint">His private decision journal: what triggered each decision, what he perceived and intended, what he expected, and what actually happened.</p><div class="row"><select id="jDays" aria-label="How much of the journal"><option value="1">Today</option><option value="2">Today and yesterday</option><option value="3" selected>The last 3 days</option><option value="7">The last week</option><option value="0">Everything</option></select><button type="button" class="btn small" id="jExport">Download as a text file</button><span class="hint" id="jStatus" role="status"></span></div><div id="kJournal" style="display:grid;gap:8px"></div></div>
         <form class="card" data-g="make" id="makeForm">
           <h2 style="margin:0">Make something</h2>
-          <p class="hint">Describe it, add a picture, or both. Claude builds a 3D version and you choose where it goes.</p>
+          <p class="hint">Describe it, add a picture, or both. The model builds a 3D version and you choose where it goes.</p>
           <label class="fld">What is it?<input type="text" id="makeDesc" maxlength="200" placeholder="a statue of a cat sitting on a plinth"></label>
           <label class="fld">Picture (optional)<input type="file" id="makeImg" accept="image/*"></label>
           <label class="fld">For one of his requests (optional)<select id="makeFor"><option value="">No, just put it there</option></select></label>
@@ -232,7 +232,7 @@
         <details class="card" data-g="vil"><summary><b>World log</b> <span class="hint">what actually happened, day by day</span></summary><div id="kWorld" class="hint" style="white-space:pre-line;max-height:420px;overflow:auto"></div></details>
       </div>
     </div>
-    <footer>Percy lives here day and night. His decisions are made with Claude from what he perceives and remembers; his world runs on its own. <span id="siteLink"></span></footer>
+    <footer>Percy lives here day and night. His decisions are made by a language model from what he perceives and remembers; his world runs on its own. <span id="siteLink"></span></footer>
   </section>
 </div>
 <script type="module" src="app.js"></script>

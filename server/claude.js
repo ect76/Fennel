@@ -30,9 +30,14 @@ export function modelFor(kind) {
   if (q === 'better') return config.modelBetter;
   return kind === 'decide' ? config.modelDecide : config.modelWork;
 }
+// When the API refuses for money or a bad key, every call fails the same way: stop trying for a while
+// (so the village can wait for him instead of running on without him for weeks).
+let blockedUntil = 0, blockedWhy = '';
+const BLOCKING = /credit balance|billing|purchase credits|invalid x-api-key|authentication|permission_error|unauthori[sz]ed/i;
 export function canCall(reserve = 0) {
   rollDay(); const b = budget();
   if (!config.apiKey || b.paused) return false;
+  if (Date.now() < blockedUntil) return false;
   if (usage.calls + reserve >= b.callsPerDay) return false;
   if (b.spendPerDay > 0 && usage.cost >= b.spendPerDay) return false;
   return true;
@@ -51,7 +56,8 @@ export function pace() {
   return used > 0.9 && used > frac + 0.3 ? 'scarce' : 'limited';
 }
 function costOf(model, u) {
-  const [pi, po] = PRICES[model] || PRICES.default;
+  if (config.localModel) return 0; // his own model on the keeper's PC: no bill
+  const [pi, po] = PRICES[model] || PRICES[String(model).toLowerCase().replace(/_/g, '-')] || PRICES.default;
   const inp = (u.input_tokens || 0) + (u.cache_creation_input_tokens || 0) * 1.25 + (u.cache_read_input_tokens || 0) * 0.1;
   return (inp * pi + (u.output_tokens || 0) * po) / 1e6;
 }
@@ -95,7 +101,10 @@ let fetchBeta = false;     // set if the API says web fetch needs its beta heade
 export async function chat({ model, system, messages, tools = [], toolChoice = null, maxTokens = 1500, timeoutMs = 120000, purpose = 'other', cache = true, keeper = false }) {
   rollDay();
   // the keeper's own requests (making things) go ahead even when Percy's daily budget is used up; they still count
-  if (!keeper && !canCall()) throw new Error(budget().paused ? 'paused by the keeper' : 'daily budget reached');
+  if (!keeper && !canCall()) throw new Error(budget().paused ? 'paused by the keeper' : Date.now() < blockedUntil ? blockedWhy : 'daily budget reached');
+  // a local thinking model spends tokens thinking before it writes anything: give it room, and time, or it never gets to the answer
+  let think = config.localModel && config.localThinking;
+  if (config.localModel) timeoutMs = Math.max(timeoutMs, config.localTimeoutMs);
   const sys = typeof system === 'string' ? [{ type: 'text', text: system, ...(cache ? { cache_control: { type: 'ephemeral' } } : {}) }] : system;
   const tl = tools.map((t, i) => (cache && i === tools.length - 1 && !t.type ? { ...t, cache_control: { type: 'ephemeral' } } : t));
   let msgs = messages.map(m => ({ ...m }));
@@ -116,7 +125,8 @@ export async function chat({ model, system, messages, tools = [], toolChoice = n
     let res, data;
     const headers = { 'content-type': 'application/json', 'x-api-key': config.apiKey, 'anthropic-version': config.apiVersion };
     if (fetchBeta) headers['anthropic-beta'] = 'web-fetch-2025-09-10';
-    const body = JSON.stringify({ model, max_tokens: maxTokens, system: sys, messages: msgs, ...(tl.length ? { tools: tl } : {}), ...(choice ? { tool_choice: choice } : {}) });
+    const local = config.localModel ? { max_tokens: maxTokens + (think ? config.thinkTokens : 0), ...(think ? {} : { chat_template_kwargs: { enable_thinking: false } }) } : { max_tokens: maxTokens };
+    const body = JSON.stringify({ model, ...local, system: sys, messages: msgs, ...(tl.length ? { tools: tl } : {}), ...(choice ? { tool_choice: choice } : {}) });
     // a dropped connection or a busy server is usually gone a few seconds later, so try again twice before giving up
     for (let attempt = 0; ; attempt++) {
       try {
@@ -138,7 +148,13 @@ export async function chat({ model, system, messages, tools = [], toolChoice = n
       const msg = (data && data.error && data.error.message) || ('HTTP ' + res.status);
       if (choice && choice.type !== 'auto' && /tool_choice/i.test(msg)) { noForce.add(model); choice = { type: 'auto' }; round--; usage.calls--; continue; }
       if (!fetchBeta && /web_fetch|web-fetch|beta/i.test(msg) && tl.some(t => t.name === 'web_fetch')) { fetchBeta = true; round--; usage.calls--; continue; }
+      if (BLOCKING.test(msg) || res.status === 401) { blockedUntil = Date.now() + 30 * 60000; blockedWhy = 'the model service refused: ' + msg.slice(0, 120); }
       usage.errors++; usage.lastError = msg; usage.errorLog = (usage.errorLog || []).concat({ t: Date.now(), e: msg }).slice(-20); throw new Error(msg);
+    }
+    blockedUntil = 0;
+    // thought all the way to the limit and never answered: ask once more, straight out, without thinking first
+    if (think && data.stop_reason === 'max_tokens' && !(data.content || []).some(b => b.type === 'tool_use' || (b.type === 'text' && b.text.trim()))) {
+      account(model, purpose, data.usage); think = false; round--; continue;
     }
     cost += account(model, purpose, data.usage); u0 = data.usage || {};
     all.push(...(data.content || [])); stop = data.stop_reason;
@@ -151,10 +167,18 @@ export async function chat({ model, system, messages, tools = [], toolChoice = n
 // A one-shot answer as data: Claude fills in a 'respond' tool (or, failing that, writes JSON we can parse).
 export async function ask({ model, system, prompt, images = [], maxTokens = 1200, purpose = 'other', schema = null, timeoutMs, keeper = false }) {
   const content = images.length ? [...images.map(im => ({ type: 'image', source: { type: 'base64', media_type: im.mediaType, data: im.data } })), { type: 'text', text: prompt }] : prompt;
+  // A local server constrains tool calls to the schema, and an open schema ({type: object}) comes back as an empty {}:
+  // without a real schema, ask it for the JSON as plain text instead.
+  if (config.localModel && !schema) {
+    const msg = typeof content === 'string' ? content + '\n\nReply with only the JSON object, nothing before or after it.'
+      : [...content.slice(0, -1), { type: 'text', text: prompt + '\n\nReply with only the JSON object, nothing before or after it.' }];
+    const r = await chat({ model, system, messages: [{ role: 'user', content: msg }], maxTokens, purpose, timeoutMs, keeper });
+    return fixInput(parseJSON(r.content.filter(b => b.type === 'text').map(b => b.text).join('\n')));
+  }
   const tool = { name: 'respond', description: 'Give your answer by calling this tool with the JSON the prompt asks for.', input_schema: schema || { type: 'object', additionalProperties: true } };
   const r = await chat({ model, system, messages: [{ role: 'user', content }], tools: [tool], toolChoice: { type: 'tool', name: 'respond' }, maxTokens, purpose, timeoutMs, keeper });
   const use = r.content.find(b => b.type === 'tool_use' && b.name === 'respond');
-  if (use) return use.input;
+  if (use) return fixInput(use.input);
   return parseJSON(r.content.filter(b => b.type === 'text').map(b => b.text).join('\n'));
 }
 // Plain text answer (for SVG drawings and the like)
@@ -163,6 +187,20 @@ export async function text({ model, system, prompt, maxTokens = 4000, purpose = 
   return r.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
 }
 
+// Local models sometimes put the whole answer, as JSON text, inside one field ({"title": "{\"title\": ..., \"body\": ...}"}).
+// Unwrap it when that is what happened; otherwise hand the input back untouched.
+export function fixInput(inp) {
+  if (!inp || typeof inp !== 'object') return inp;
+  const out = { ...inp };
+  for (const [k, v] of Object.entries(inp)) {
+    if (typeof v !== 'string' || !/^\s*(```(json)?\s*)?\{/.test(v)) continue;
+    const j = parseJSON(v);
+    if (!j || typeof j !== 'object' || Array.isArray(j)) continue;
+    if (k in j || Object.keys(j).some(x => x !== k && x in inp) || Object.keys(inp).length === 1) return { ...inp, ...j }; // the whole answer
+    out[k] = j; // one object field written as JSON text (e.g. "action": "{\"type\": ...}")
+  }
+  return out;
+}
 // Lenient JSON reading for when a model writes JSON as text.
 export function parseJSON(s) {
   if (!s) return null;
@@ -174,7 +212,7 @@ export function parseJSON(s) {
 }
 export function status() {
   rollDay(); const b = budget();
-  return { mode: !config.apiKey ? 'rules' : b.paused ? 'paused' : canCall() ? 'claude' : 'resting', calls: usage.calls, maxCalls: b.callsPerDay,
+  return { mode: !config.apiKey ? 'rules' : b.paused ? 'paused' : canCall() ? 'claude' : 'resting', model: modelFor('decide'), local: config.localModel, blocked: Date.now() < blockedUntil ? blockedWhy : '', calls: usage.calls, maxCalls: b.callsPerDay,
     searches: usage.searches, maxSearches: b.searchesPerDay, fetches: usage.fetches, cost: Math.round(usage.cost * 1000) / 1000, maxSpend: b.spendPerDay,
     quality: b.quality, errors: usage.errors, lastError: usage.lastError, errorLog: usage.errorLog || [], pace: pace(), byPurpose: usage.byPurpose, costBy: usage.costBy || {} };
 }

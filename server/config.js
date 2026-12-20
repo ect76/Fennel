@@ -20,6 +20,11 @@ export const config = {
   modelWork: env.MODEL_WORK || 'claude-haiku-5-5',                              // research, coding, writing, drawing, reflection
   modelBetter: env.MODEL_BETTER || 'claude-sonnet-5-5',                         // used when the keeper picks "better" thinking
   modelWorld: env.MODEL_WORLD || env.MODEL_THINK || 'claude-haiku-5-5',           // the world itself: building models, furnishing rooms
+  // A local model server (llama.cpp, Ollama...) speaking the same Messages API: free, slower, and it may think before it answers
+  localModel: onOff(env.LOCAL_MODEL, !/anthropic\.com/i.test(env.ANTHROPIC_BASE_URL || 'https://api.anthropic.com')),
+  localThinking: onOff(env.LOCAL_THINKING, true),      // let a thinking model (e.g. Qwen) think first; off = answer straight away
+  thinkTokens: num(env.THINK_TOKENS, 6000),            // extra room added to every reply for that thinking
+  localTimeoutMs: num(env.LOCAL_TIMEOUT_MS, 360000),   // the least time a local call is given (thinking on a home GPU is slow)
 
   // Pace and spending (defaults; the Keeper → Budget panel can change them live)
   timeScale: num(env.TIME_SCALE, 4),                   // town minutes per real minute (4 = a town day every 6 real hours)

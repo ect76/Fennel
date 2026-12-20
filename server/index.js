@@ -547,7 +547,7 @@ async function keeper(req, res, what) {
 server.listen(config.port, async () => {
   console.log(`[percy] Mossbrook is open on port ${config.port}`);
   const b = budget();
-  console.log('[percy] mind: ' + (config.apiKey ? `Claude (decisions ${config.modelDecide}, work ${config.modelWork}); today's limits: ${b.callsPerDay} calls, $${b.spendPerDay || '∞'}` : 'continuity rules only (no ANTHROPIC_API_KEY set)'));
+  console.log('[percy] mind: ' + (config.apiKey ? `${config.localModel ? 'local model at ' + config.apiBase + (config.localThinking ? ', thinking on' : ', thinking off') : 'Claude'} (decisions ${config.modelDecide}, work ${config.modelWork}); today's limits: ${b.callsPerDay} calls, $${b.spendPerDay || '∞'}` : 'continuity rules only (no ANTHROPIC_API_KEY set)'));
   console.log('[percy] search: ' + searchVia() + (config.searxngUrl ? ' (SearXNG at ' + config.searxngUrl + ')' : '') + ' · browser: ' + (B.available() ? config.chromiumPath : 'none') + ' · git: ' + (await WS.hasGit() ? 'yes' : 'no'));
   console.log('[percy] website: ' + (Pub.enabled() ? 'publishing to ' + config.githubRepo + (config.autoPublish ? ' (he may publish on his own)' : ' (publishing needs approval)') : 'off'));
   console.log('[percy] keeper tools: ' + (config.keeperKey ? 'on' : 'off (set KEEPER_KEY)') + ' · ko-fi: ' + (config.kofiToken ? 'on' : 'off'));
