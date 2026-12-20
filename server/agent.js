@@ -124,6 +124,8 @@ function pickWhim(percept) {
   for (const p of percept.places || []) if (p.look && !/^a house$/.test(p.look) && (p.looks || 0) < 2) seen.push({ w: 1, d: p.look + (p.sign ? ' (the sign says "' + p.sign + '")' : '') });
   for (const p of percept.places || []) if (p.window) for (const w of p.window.split(', ')) seen.push({ w: 2, d: 'the ' + w.replace(/ \(\d+ coins?\)$/, '') + ' in the window of ' + (p.sign || 'a shop') });
   const ok = seen.filter(s => s.d && !NOT_AGAIN.test(s.d));
+  { const pet = S.things.find(t => t.companion && t.status === 'ready'); if (pet && Math.random() < 0.25) { const nm = P.petName(pet) || 'his companion';
+    return pick([P.petName(pet) ? 'wanting to take ' + nm + ' somewhere neither of them has been' : 'wanting to give his companion a proper name at last', 'wanting to make something for ' + nm + ': a toy, a bed, a drawing, a page', 'wondering what ' + nm + ' would do if he taught it a trick', 'a sudden urge to play with ' + nm + ' and see what it likes best']); } }
   if (Math.random() < 0.35) return pick(PLAYFUL.filter(w => !/paint/.test(w) || (S.paintCans || 0) > 0 || (S.inventory || []).some(i => /paint/i.test(i.name))));
   if (ok.length && Math.random() < 0.3) {
     const bag = ok.flatMap(s => Array(s.w).fill(s.d)), d = String(pick(bag)).slice(0, 220);
@@ -198,6 +200,7 @@ export async function decide() {
     S.journal.push(j); if (S.journal.length > 300) S.journal.shift(); return j;
   }
   const percept = P.perceive({ sinceT: lastPerceiveT, watchers: hooks.watchers() });
+  if (percept.petNew) { const pet = S.things.find(t => t.companion && t.status === 'ready'), k = pet && S.mind.knownThings[pet.id]; if (k) k.told = (k.told || 0) + 1; } // told only while he is deciding, not on every glance
   lastPerceiveT = S.t;
   const pdesc = P.describe(percept);
   const active = Mem.activeIntentions();

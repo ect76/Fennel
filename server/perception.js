@@ -123,6 +123,8 @@ export function perceive({ sinceT = 0, watchers = 0 } = {}) {
     if (pet && !mind().knownThings[pet.id]) mind().knownThings[pet.id] = { firstSeen: W.dayOf(S.t), stage: 'noticed' };
     if (pet) { const nm = petName(pet) ? petName(pet) + ' (thing ' + pet.id + ')' : 'his companion, thing ' + pet.id + ' (' + (pet.look || pet.name) + '; it has no name yet, he could give it one)', w = (pet.ways && pet.ways.moments) || [], fed = pet.fed ?? 100;
       const where = S.act && ['sleep', 'nap'].includes(S.act.type) && S.act.phase === 'do' ? 'curled up beside him' : S.inside && S.inside !== (S.town.places.find(p => p.type === 'home') || {}).id ? 'waiting for him just outside the door' : 'with him';
+      { const k = mind().knownThings[pet.id], told = (k.told || 0) + 1; // the first few times, it is news: someone new has come into his life
+        if (told <= 3 && !petName(pet)) out.petNew = 'NEW IN HIS LIFE: ' + (told === 1 ? 'a ' : 'the ') + (pet.name || 'creature').replace(/^an? /i, '') + ' has arrived for him, sent by the keeper. It is his now, to look after, name and get to know; it has not left his side since it came.'; }
       out.pet = nm + ' is ' + where + (w.length ? '; ' + w[Math.floor(Math.random() * w.length)] : '') + (fed < 15 ? '; it looks thin and very hungry' : fed < 40 ? '; it seems hungry' : ''); } }
   // a note waiting under the stone changes its hum, and the change carries across the whole village (even indoors, faintly)
   { const stone = S.town.places.find(p => p.type === 'stone'), waiting = S.notes.filter(n => !n.read).length;
@@ -160,6 +162,7 @@ export function describe(p) {
   if (p.postLamp) L.push(p.postLamp + '.');
   if (p.absences) L.push('Missing: ' + p.absences.join('; ') + '.');
   if (p.hum) L.push('Sound: ' + p.hum + '.');
+  if (p.petNew) L.push(p.petNew);
   if (p.pet) L.push('Companion: ' + p.pet + '.');
   if (p.stoneCall) L.push('Sound: ' + p.stoneCall + '.');
   if (p.news) L.push('Something new: ' + p.news);
