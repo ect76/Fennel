@@ -61,8 +61,8 @@ export function capabilities() {
   add('knock', 'place: a building id near him', 'knock on a door and see if anyone answers');
   if (S.tools.includes('printer')) add('print', 'what: the object to design and print, described properly (shape, size, colours, what it is for); size: small | medium', 'design and 3D-print a real object on the printer at home; afterwards it stands outside his cottage for anyone to see (filament for ' + S.filament + ' small print' + (S.filament === 1 ? '' : 's') + ' left; medium takes two; more filament is sold at the hardware shop)');
   { const pet = S.things.find(t => t.companion && t.status === 'ready'); if (pet) { const nm = P.petName(pet) || 'his companion'; add('play', 'how (optional)', 'spend time with ' + nm + ': play, a walk, a fuss'); add('feed_companion', '', 'give ' + nm + ' something to eat from the cupboard (' + S.pantry + ' in it)'); } }
-  { const ins = S.inside && W.placeById(S.inside), here = ins && ins.inside && (ins.inside.items || []).some(i => !i.taken && !i.book);
-    if (here || S.inventory.some(i => !/paint/i.test(i.name))) add('use', 'thing: the id of one of his belongings, or of something in the room he is in; how: what he does with it, in a few words (optional)', 'try out, play with, wear, ring, wind, switch on or otherwise use something: his own things, or what is here in the room (it stays here)'); }
+  { const ins = S.inside && W.placeById(S.inside), here = ins && ((ins.inside && (ins.inside.items || []).some(i => !i.taken && !i.book)) || S.items.some(i => i.shop === ins.id && !i.sold));
+    if (here || S.inventory.some(i => !/paint/i.test(i.name))) add('use', 'thing: the id of one of his belongings, or of something in the room he is in; how: what he does with it, in a few words (optional)', 'try out, play with, wear, ring, wind, switch on or otherwise use something: his own things, anything in the room he is in, or a shop\'s stock (tried in the shop; it stays there)'); }
   if (known('post').length) add('check_post', '', 'collect any letters or parcels waiting for him at the post office (' + known('post').map(p => W.isOpen(p, h) ? 'open now' : 'shut now').join('') + ')');
   if (known('market').length) add('stall', '', 'the market stall: drawings he offered at the stall are left out, and the honesty tin is emptied');
   const orders = S.commissions.filter(c => c.status === 'read' || c.status === 'accepted');
@@ -566,7 +566,8 @@ function plan(type, args, minutes) {
     }
     case 'use': {
       // his own belongings, or something in the room he is in (a kettle on a stove, a bell on a shelf, a crank on the wall): he can try those where they are
-      const roomItems = () => { const ins = S.inside && W.placeById(S.inside); return (ins && ins.inside && ins.inside.items || []).filter(i => !i.taken && !i.book); };
+      const roomItems = () => { const ins = S.inside && W.placeById(S.inside); if (!ins) return [];
+        return [...((ins.inside && ins.inside.items) || []).filter(i => !i.taken && !i.book), ...S.items.filter(i => i.shop === ins.id && !i.sold)]; }; // the room's things, and a shop's stock (tried in the shop, not bought)
       let it = S.inventory.find(i => i.id === args.thing) || roomItems().find(i => i.id === args.thing);
       if (!it) { // a wrong id but a clear description ("put the kettle on the stove"): the thing whose name his words name
         const said = new Set((String(args.thing || '') + ' ' + String(args.how || '')).toLowerCase().match(/[a-z]{4,}/g) || []);
@@ -833,7 +834,7 @@ function interpret(a, outcome, facts) {
     }
     case 'use': {
       const ins = S.inside && W.placeById(S.inside);
-      const it = S.inventory.find(i => i.id === a.args.thing) || (ins && ins.inside && (ins.inside.items || []).find(i => i.id === a.args.thing)); if (!it) break;
+      const it = S.inventory.find(i => i.id === a.args.thing) || (ins && ins.inside && (ins.inside.items || []).find(i => i.id === a.args.thing)) || S.items.find(i => i.id === a.args.thing && i.shop === S.inside); if (!it) break;
       it.usedTimes = (it.usedTimes || 0) + 1; const how = String(a.args.how || '').slice(0, 60);
       const w = a.args._way && it.ways && it.ways[a.args._way], seenWay = (it.seenWays = it.seenWays || {}), key = w ? a.args._way : '';
       const again = (seenWay[key] || 0) > 0; seenWay[key] = (seenWay[key] || 0) + 1;
