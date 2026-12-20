@@ -393,8 +393,9 @@ function renderKeeper() {
   const row = (title, sub, what, id) => { const li = el('li'); const d = el('div'); d.append(el('b', null, title), el('small', null, sub)); li.append(d); if (what) { const b = el('button', 'btn small', 'Remove'); b.type = 'button'; b.onclick = rm(what, id); li.append(b); } return li; };
   // requests: answer them
   const kr = $('#kReqs'); kr.textContent = '';
-  const reqs = ST.requests.filter(r => r.status !== 'withdrawn').slice().reverse().slice(0, 20);
-  if (!reqs.length) kr.append(el('p', 'hint', 'He hasn\'t asked for anything.'));
+  const reqs = ST.requests.filter(r => r.status === 'open').slice().reverse().slice(0, 20); // answered ones are done with: only what is waiting on you shows here
+  const answered = ST.requests.filter(r => !['open', 'withdrawn'].includes(r.status)).length;
+  if (!reqs.length) kr.append(el('p', 'hint', 'Nothing waiting for an answer.' + (answered ? ' (' + answered + ' answered before.)' : '')));
   for (const r of reqs) {
     const c = el('div', 'note'); c.append(el('b', null, r.what), el('small', null, r.kind + ' · day ' + r.day + ' · ' + r.status + ' · interest ' + r.interest));
     for (const [k, v] of [['Why', r.why], ['Missing', r.missing], ['Considered instead', r.alternatives], ['Depends on', r.dependencies], ['Your reply', r.response]]) if (v) { const p = el('p', 'hint'); p.append(el('b', null, k + ': '), document.createTextNode(v)); c.append(p); }
@@ -431,10 +432,14 @@ $('#bQuality').addEventListener('change', () => { $('#bBetterWrap').hidden = $('
 $('#growEvery').addEventListener('change', async () => { const st = $('#fogStatus'); try { await kpost('settings', { growEveryDays: Number($('#growEvery').value) }); st.textContent = 'Saved.'; } catch (e) { st.textContent = e.message; } });
 // folding: every keeper card, and the longer sections of his mind and work, fold shut to their title; tap the title to open
 { let open = {}; try { open = JSON.parse(localStorage.getItem('percy-open') || '{}'); } catch {}
-  const OPEN_BY_DEFAULT = /^(Right now|What he intends|Questions he has|Keeper key|His requests|Drawings|Projects)/;
+  const OPEN_BY_DEFAULT = /^(Right now|What he intends|Questions he has|Keeper key|His requests|Drawings|Projects|The fog)/;
   const fold = el => { const h = el.querySelector(':scope > h2'); if (!h || el.classList.contains('fold')) return; const k = h.textContent.trim().slice(0, 40);
     el.classList.add('fold'); if (!(k in open ? open[k] : OPEN_BY_DEFAULT.test(k))) el.classList.add('shut');
     h.setAttribute('role', 'button'); h.tabIndex = 0;
     const flip = () => { el.classList.toggle('shut'); open[k] = !el.classList.contains('shut'); try { localStorage.setItem('percy-open', JSON.stringify(open)); } catch {} };
     h.addEventListener('click', flip); h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }); };
   document.querySelectorAll('#keeperTools > .card, #p-mind > div, #p-work > div').forEach(fold); }
+
+// everyday keeper actions, always in view at the top of the Keeper tab
+$('#qFog').onclick = async () => { const st = $('#qStatus'); st.textContent = 'Pushing…'; try { const r = await kpost('grow', {}); st.textContent = 'The fog pulled back along ' + (r.road || 'a road') + '.'; refreshState(); } catch (e) { st.textContent = e.message; } };
+$('#qCoins').onclick = async () => { const st = $('#qStatus'); try { await kpost('scatter', { coins: 5 }); st.textContent = '5 coins dropped by the roadsides.'; } catch (e) { st.textContent = e.message; } };

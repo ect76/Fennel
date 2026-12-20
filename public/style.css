@@ -189,3 +189,5 @@ button.nogl{border:0;background:rgba(255,255,255,.94);font:inherit;font-weight:7
 .fold.shut > h2::after{content:"▸"}
 .fold.shut > :not(h2){display:none !important}
 .fold.shut{padding-block:10px}
+
+.quick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
