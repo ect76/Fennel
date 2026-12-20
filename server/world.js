@@ -82,6 +82,8 @@ export function migrate(saved) {
   for (const k in fresh.mind) if (!(k in saved.mind)) saved.mind[k] = fresh.mind[k];
   for (const k in fresh.earned) if (!(k in saved.earned)) saved.earned[k] = fresh.earned[k];
   nameTheVillage(saved.town);
+  // work running alongside an activity (a coding or writing sitting) can't survive a restart: without this he sits at the desk forever
+  if (saved.act && saved.act.job && !saved.act.job.done) { saved.act.job = { done: true, error: 'the sitting was cut short when the village restarted; it can carry on another time' }; saved.act.left = Math.min(saved.act.left || 0, 1); }
   // the keeper asked for someone behind the bakery counter on day 44, gone again on day 45
   if (!saved.visitorSeed45) { const b = saved.town.places.find(p => p.type === 'bakery'); if (b && dayOf(saved.t) <= 44) saved.visitors.push({ id: uid(), day: 44, place: b.id, who: 'a stout, cheerful woman with flour on her apron and her sleeves rolled up to the elbow', name: '', talks: [] }); saved.visitorSeed45 = true; saved.visitorDay44 = true; }
   // the keeper moved her a day earlier: day 44, gone on day 45

@@ -26,6 +26,7 @@ export async function sitting({ purpose, system, opening, tools: clientTools, we
   let finished = null, steps = 0, cost = 0, stopped = '';
   while (steps < maxSteps && !finished) {
     if (!canCall()) { stopped = 'out of thinking budget for today'; break; }
+    { const b = W.S && W.S.body; if (b && steps > 0 && (b.energy < 8 || b.fullness <= 0)) { stopped = b.energy < 8 ? 'too tired to carry on' : 'too hungry to carry on'; break; } } // the body has the last word
     const res = await chat({ model: modelFor('work'), system, messages, tools, maxTokens: 6000, purpose, timeoutMs: 240000 });
     steps++; cost += res.cost;
     const got = retrieved(res.content); seen.searches.push(...got.searches); seen.pages.push(...got.pages); onRetrieved(got);
