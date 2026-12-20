@@ -25,31 +25,27 @@
     <label>Price (£)<input id="pounds" type="number" min="1" max="500" step="0.5" value="3"></label>
     <label>Buyer (blank = someone from somewhere)<input id="from" maxlength="40" placeholder="e.g. Margaret in Leeds"></label>
     <label>Their note (blank = they write one)<textarea id="msg" rows="3" maxlength="500"></textarea></label>
-    <label id="keyRow" hidden>Keeper key<input id="key" type="password" autocomplete="current-password"></label>
     <button id="go">Buy it</button>
   </form>
   <div id="out"></div>
 </main>
 <script>
 const $ = s => document.querySelector(s), id = new URLSearchParams(location.search).get('d') || '';
-let KEY = ''; try { KEY = localStorage.getItem('percy-keeper') || ''; } catch {}
-if (!KEY) $('#keyRow').hidden = false;
 $('#pic').src = '/media/drawings/' + encodeURIComponent(id) + '.svg';
 fetch('/api/state').then(r => r.json()).then(S => {
   const d = (S.drawings || []).find(x => x.id === id);
   if (d) { $('#title').textContent = '“' + d.title + '” · day ' + d.day; if (d.sold) { $('#go').disabled = true; $('#go').textContent = 'Already sold'; } }
 }).catch(() => {});
 $('#f').addEventListener('submit', async e => {
-  e.preventDefault(); const key = KEY || $('#key').value.trim(); const out = $('#out'); out.textContent = '';
+  e.preventDefault(); const out = $('#out'); out.textContent = '';
   $('#go').disabled = true; $('#go').textContent = 'Paying…';
   try {
-    const r = await fetch('/api/keeper/sell-drawing', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ key, id, pounds: $('#pounds').value, from: $('#from').value, message: $('#msg').value }) });
+    const r = await fetch('/api/buy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, pounds: $('#pounds').value, from: $('#from').value, message: $('#msg').value }) });
     const j = await r.json(); if (!r.ok) throw new Error(j.error || 'That did not work.');
-    try { localStorage.setItem('percy-keeper', key); } catch {}
     const box = document.createElement('div'); box.className = 'done';
     box.textContent = 'Sold to ' + j.from + ' for ' + j.coins + ' coins. Their note: “' + j.message + '”. It is waiting for him at the post office.';
     out.append(box); $('#go').textContent = 'Sold';
-  } catch (err) { const p = document.createElement('p'); p.className = 'err'; p.textContent = err.message; out.append(p); $('#go').disabled = false; $('#go').textContent = 'Buy it'; if (/key/i.test(err.message)) $('#keyRow').hidden = false; }
+  } catch (err) { const p = document.createElement('p'); p.className = 'err'; p.textContent = err.message; out.append(p); $('#go').disabled = false; $('#go').textContent = 'Buy it'; }
 });
 </script>
 </body></html>

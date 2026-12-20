@@ -226,6 +226,21 @@ async function buyerNote(title, buyer) {
   const r = await ask({ model: modelFor('person'), system: 'You write as an ordinary member of the public. Reply with JSON only.', prompt: `${buyer} has just paid real money online for a drawing by Percy, a small penguin who draws the village he lives in. The drawing is called "${String(title).replace(/…$/, '')}". Write the short, friendly note they typed into the message box when paying (one to three sentences, natural, specific to the drawing, no emojis). JSON: {"note": ""}`, maxTokens: 300, purpose: 'world' });
   return str(r && r.note, 400);
 }
+// a drawing sold to someone "out there": to Percy it arrives like any real sale, an envelope at the post office with money and a note
+async function sellDrawing(b) {
+  const d = S.drawings.find(x => x.id === b.id); if (!d) return { error: 'That drawing isn\'t here any more.' };
+  if (d.sold) return { error: 'That one has already gone.' };
+  const l0 = W.openListings().find(x => x.kind === 'drawing' && x.ref === d.id);
+  const pounds = Math.min(500, Math.max(1, Number(b.pounds) || (l0 ? W.pounds(l0.price) : [3, 4, 5, 6, 8][Math.floor(Math.random() * 5)])));
+  const coins = Math.round(pounds * config.coinsPerPound), buyer = str(b.from, 40) || pickBuyer();
+  d.sold = true; // claimed now, so a second click can't sell it twice while the note is being written
+  let note = str(b.message, 500); if (!note) note = await buyerNote(d.title, buyer).catch(() => '') || pickNote(d.title);
+  d.sold = false; d.onStall = false;
+  const l = l0 || W.setListing({ kind: 'drawing', ref: d.id, title: d.title, price: coins });
+  const r = payIn({ coins, from: buyer, message: note, code: l.code, amount: '£' + pounds.toFixed(2), source: 'kofi', ref: 'sale-' + uid() });
+  if (Pub.enabled()) siteIndex();
+  return { ok: true, from: buyer, message: note, coins, pounds, title: d.title, envelope: !!r.envelope };
+}
 function saveDrawing({ subject, svg, atStall, order }) {
   const d = { id: 'd' + uid(), day: W.dayOf(S.t), time: W.hhmm(S.t), title: shortTitle(subject), subject: str(subject, 300), offerAtStall: !!atStall, forOrder: order || '', sold: false };
   writeMedia('drawings/' + d.id + '.svg', svg); S.drawings.push(d); if (S.drawings.length > 400) S.drawings.shift();
@@ -388,9 +403,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/buy') {
       const b = await readBody(req); const ip = ipOf(req);
-      if (Date.now() - (lastBuyBy.get(ip) || 0) < 10 * 60000) return send(res, 429, { error: 'One drawing at a time. Come back in a few minutes.' });
-      const r = W.buyDrawing(String(b.id || '')); if (r.error) return send(res, 400, { error: r.error });
-      lastBuyBy.set(ip, Date.now()); save(); return send(res, 200, { ok: true, img: '/media/drawings/' + b.id + '.svg' });
+      if (Date.now() - (lastBuyBy.get(ip) || 0) < 20000) return send(res, 429, { error: 'One at a time. Try again in a moment.' });
+      lastBuyBy.set(ip, Date.now());
+      const r = await sellDrawing({ id: String(b.id || ''), pounds: b.pounds, from: b.from, message: b.message }); if (r.error) return send(res, 400, { error: r.error });
+      save(); return send(res, 200, { ...r, img: '/media/drawings/' + b.id + '.svg' });
     }
     if (req.method === 'POST' && p === '/api/commissions') {
       const b = await readBody(req); const ip = ipOf(req), now = Date.now(); const mine = (jobsBy.get(ip) || []).filter(t => now - t < 86400000);
@@ -562,17 +578,7 @@ async function keeper(req, res, what) {
     case 'publish-drawings': { if (!Pub.enabled()) return send(res, 400, { error: 'His website is not set up (GITHUB_TOKEN / GITHUB_REPO).' }); let n = 0;
       for (const d of S.drawings) if (!d.published) { try { Pub.queueFile('drawings/' + d.id + '.svg', fs.readFileSync(path.join(MEDIA, 'drawings', d.id + '.svg'), 'utf8'), 'his drawings'); d.published = true; n++; } catch {} }
       siteIndex(); return ok({ queued: n }); }
-    case 'sell-drawing': { // the keeper sells a drawing to someone "out there": to Percy it arrives like any real sale, an envelope at the post office
-      const d = S.drawings.find(x => x.id === b.id); if (!d) return send(res, 400, { error: 'No drawing with that id.' });
-      if (d.sold) return send(res, 400, { error: 'That one has already gone.' });
-      const pounds = Math.min(500, Math.max(1, Number(b.pounds) || 3)), coins = Math.round(pounds * config.coinsPerPound);
-      const buyer = str(b.from, 40) || pickBuyer();
-      let note = str(b.message, 500);
-      if (!note) note = await buyerNote(d.title, buyer).catch(() => '') || pickNote(d.title);
-      const l = W.openListings().find(x => x.kind === 'drawing' && x.ref === d.id) || W.setListing({ kind: 'drawing', ref: d.id, title: d.title, price: coins });
-      const r = payIn({ coins, from: buyer, message: note, code: l.code, amount: '£' + pounds.toFixed(2), source: 'kofi', ref: 'keeper-' + uid() });
-      return ok({ from: buyer, message: note, coins, title: d.title, envelope: !!r.envelope });
-    }
+    case 'sell-drawing': { const r = await sellDrawing(b); if (r.error) return send(res, 400, r); return ok(r); }
     case 'record-sale': { const l = S.shop.find(x => x.id === b.id && !x.sold); if (!l) return send(res, 400, { error: 'That isn\'t for sale any more.' }); payIn({ coins: l.price, from: str(b.from, 40), code: l.code, source: 'keeper' }); return send(res, 200, { ok: true }); }
     case 'remove-commission': S.commissions = S.commissions.filter(c => c.id !== b.id); return ok();
     case 'remove-note': S.notes = S.notes.filter(n => n.id !== b.id); return ok();

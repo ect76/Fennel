@@ -188,7 +188,7 @@ function renderAll() {
     const mine = boughtByMe.has(dr.id);
     f.append(el('small', null, 'Day ' + dr.day + ' · ' + (mine ? 'you took this one' : dr.sold ? 'gone' : dr.onStall ? 'on his stall, ' + (dr.price || 3) + ' coins' : dr.listed ? 'in his shop' : 'at his cottage')));
     const row = el('div', 'row');
-    if (dr.onStall && !dr.sold) { const b = el('button', 'btn small', 'Take it'); b.type = 'button'; b.onclick = () => take(dr, b); row.append(b); }
+    if (!dr.sold) { const b = el('button', 'btn small', 'Buy'); b.type = 'button'; b.onclick = () => take(dr, b); row.append(b); }
     if (ST.printShopUrl) { const a = el('a', null, 'Buy a real print'); a.href = ST.printShopUrl; a.target = '_blank'; a.rel = 'noopener'; row.append(a); }
     if (row.childNodes.length) f.append(row);
     g.append(f);
@@ -203,7 +203,7 @@ function renderAll() {
 function sources(list) { const s = el('div', 'srcs'); for (const src of list) { const a = el('a', null, src.title || src.url); a.href = src.url; a.target = '_blank'; a.rel = 'noopener'; s.append(a); } return s; }
 async function take(dr, btn) {
   btn.disabled = true;
-  try { await post('/api/buy', { id: dr.id }); boughtByMe.add(dr.id); try { localStorage.setItem('percy-bought', JSON.stringify([...boughtByMe])); } catch {} refreshState(); }
+  try { const r = await post('/api/buy', { id: dr.id }); if (r && r.from) btn.textContent = 'Sold to ' + r.from + ' for £' + r.pounds; boughtByMe.add(dr.id); try { localStorage.setItem('percy-bought', JSON.stringify([...boughtByMe])); } catch {} refreshState(); }
   catch (e) { btn.disabled = false; btn.textContent = e.message; }
 }
 document.querySelectorAll('.tabs button').forEach(b => b.addEventListener('click', () => {
