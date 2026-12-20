@@ -280,6 +280,7 @@ function buildPrompt({ pdesc, mem, active, caps, pace: p, percept = {} }) {
   }
   { const tr = trackRecord(); if (tr.length) L.push('How his recent efforts have gone (plain record, not advice): ' + tr.join('; ')); }
   if (projects.length) L.push('Projects: ' + projects.map(x => 'project ' + x.id + ' "' + x.title + '" (' + x.status + ', ' + x.files + ' files, ' + x.sittings + ' sittings' + ((h => h ? ', last worked on day ' + h.day + (W.dayOf(S.t) - h.day > 1 ? ' (' + (W.dayOf(S.t) - h.day) + ' days ago)' : '') : '')((x.history || []).slice(-1)[0])) + (x.lastTest ? ', last check: ' + x.lastTest : '') + (x.url ? ', published' : '') + (x.next ? ', next: ' + x.next : '') + ')').join('; '));
+  { const mine = S.things.filter(t => t.by === 'percy' && t.status === 'ready' && !t.companion).slice(-6); if (mine.length) L.push('Things he has made that stand in the village: ' + mine.map(t => 'thing ' + t.id + ' "' + t.name.slice(0, 60) + '" (outside his cottage)').join('; ')); }
   if (S.drawings.length) L.push('His drawings: ' + S.drawings.slice(-8).map(d => d.id + ' "' + d.title + '"' + (d.sold ? ' (gone)' : d.onStall ? ' (on the stall)' : d.listed ? ' (in his shop)' : '')).join('; '));
   if (S.pages.length) L.push('Pages he has written: ' + S.pages.slice(-6).map(d => d.id + ' "' + d.title + '"').join('; '));
   if (S.inventory.length) L.push('His belongings: ' + S.inventory.map(i => i.id + ' ' + i.name).join('; '));
@@ -622,7 +623,14 @@ function planLook(args) {
       return { minutes: 10, caption: 'browsing the shelves', instant: { facts: ['ran a flipper along the shelves (' + sh.length + ' books in all) and read the spines: ' + pickN.map(b => 'book ' + b.id + ' "' + b.title + '"' + (b.readPos ? (b.readPos >= b.text.length ? ' (read it)' : ' (his bookmark)') : '')).join('; ')] } }; } }
   { const q = at.toLowerCase().replace(/^the /, ''); const ware = S.inside && S.items.find(i => i.shop === S.inside && !i.sold && (i.id === at || i.name.toLowerCase() === q || i.name.toLowerCase().includes(q)));
     if (ware) { args._ware = ware.id; ware.seen = true; } if (ware) return { minutes: 5, caption: 'looking at the ' + ware.name, instant: { facts: ['looked at the ' + ware.name + ' on the shelf: ' + (ware.look || ware.desc || '') + '. It is for sale for ' + ware.price + ' coin' + (ware.price === 1 ? '' : 's') + (S.coins >= ware.price ? ', and he has ' + S.coins + '. Nobody serves here; buying it (buy, item ' + ware.id + ') means leaving the coins and taking it, and then he can hold it, try it and see how it works' : ', but he only has ' + S.coins)] } }; }
-  const th = W.thingById(at);
+  // he may name a thing by what he calls it ("the little gold Hum Day token") with the id of the place it stands by: find the thing he means
+  let atId = at;
+  if (!W.thingById(at)) { const STOP = new Set(['the', 'and', 'for', 'with', 'that', 'this', 'little', 'small', 'outside', 'standing', 'his', 'from', 'one']);
+    const words = t => new Set((String(t).toLowerCase().match(/[a-z]{3,}/g) || []).filter(w => !STOP.has(w))), said = words(String(args.said_at || '') + ' ' + at);
+    let best = null, score = 1;
+    for (const t of S.things) { const k = S.mind.knownThings[t.id]; if (!k || t.status !== 'ready') continue; const n = [...words(t.name + ' ' + (k.name || ''))].filter(w => said.has(w)).length; if (n > score) { score = n; best = t; } }
+    if (best) { atId = best.id; args.at = best.id; } }
+  const th = W.thingById(atId);
   const again = n => n >= 3 ? fail(null, 'he has already looked at it closely ' + n + ' times; looking yet again would show nothing new') : null;
   const closer = (o, where, building = false) => o.detail || !hooks.closerLook || !canCall() ? null : async () => { try { o.detail = await hooks.closerLook(where, { name: o.name, look: o.look || (W.TYPES[o.type] && W.TYPES[o.type].label) || '', text: o.label || o.signText || '' }, building); } catch {} return {}; };
   if (th) { const k = S.mind.knownThings[th.id]; if (!k) return fail(null, 'he has not seen that'); return again(k.looks || 0) || { dest: nearSpot(th), minutes, caption: 'looking closely at something', target: th.id, work: closer(th, { name: W.whereWords() }) }; }
