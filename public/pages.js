@@ -81,6 +81,14 @@ if (PAGE === 'research') { $('#resFilter').addEventListener('input', renderResea
 let myJobs = new Map(); try { myJobs = new Map(JSON.parse(localStorage.getItem('percy-jobs') || '[]')); } catch {}
 const STATUS = { posted: 'waiting at the post office', read: 'he is reading it', accepted: 'he said yes and is working on it', declined: 'he said no', done: 'finished', failed: 'he couldn\'t do it' };
 const KINDNAME = { drawing: 'a drawing', page: 'something written', web: 'a web page' };
+function buyButton(id) {
+  const b = el('button', 'btn small', 'Buy'); b.type = 'button';
+  b.onclick = async () => { b.disabled = true; b.textContent = 'Paying…';
+    try { const r = await fetch('/api/buy', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }) }); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'That did not work');
+      b.textContent = 'Sold to ' + j.from + ' for £' + j.pounds; }
+    catch (e) { b.textContent = e.message; setTimeout(() => { b.disabled = false; b.textContent = 'Buy'; }, 4000); } };
+  return b;
+}
 function renderShop() {
   const rate = ST.coinsPerPound || 10, pounds = c => '£' + (Math.max(1, c / rate)).toFixed(2).replace(/\.00$/, '');
   const items = (ST.shop || []).slice().reverse(), open = items.filter(x => !x.sold), sold = items.filter(x => x.sold).slice(0, 8);
@@ -96,9 +104,17 @@ function renderShop() {
     f.append(el('figcaption', null, x.title));
     if (x.blurb) f.append(el('small', null, x.blurb));
     f.append(el('small', null, x.sold ? 'sold on day ' + x.soldDay : x.price + ' coins · ' + pounds(x.price) + ' · code ' + x.code));
+    if (!x.sold && x.kind === 'drawing') f.append(buyButton(x.ref));
     if (!x.sold && ST.kofiUrl) { const a = el('a', 'btn small', 'Buy on Ko-fi'); a.href = ST.kofiUrl; a.target = '_blank'; a.rel = 'noopener'; a.style.textDecoration = 'none'; a.onclick = () => { try { navigator.clipboard.writeText(x.code).catch(() => {}); } catch {} }; a.title = 'Opens Ko-fi; the code ' + x.code + ' is copied for your message'; f.append(a); }
     g.append(f);
   }
+  // everything else he has drawn and still has: anyone can buy it, and he is paid as if by a stranger
+  const listed = new Set((ST.shop || []).map(x => x.ref));
+  for (const d of (ST.drawings || []).filter(d => !d.sold && !listed.has(d.id)).slice().reverse()) {
+    const f = el('figure'), img = el('img'); img.src = '/media/drawings/' + d.id + '.svg'; img.alt = d.title; img.loading = 'lazy'; f.append(img);
+    f.append(el('figcaption', null, d.title)); f.append(el('small', null, 'drawn on day ' + d.day)); f.append(buyButton(d.id)); g.append(f);
+  }
+  if (g.children.length) how.textContent = 'Click Buy and it goes to a buyer, who pays and sends Percy a note. He finds the envelope at the post office.';
   const jw = $('#jobs'); jw.textContent = ''; $('#jobsWrap').hidden = !(ST.commissions || []).length;
   for (const c of ST.commissions || []) {
     const d = el('div', 'note'); d.append(el('q', null, c.text));
