@@ -461,6 +461,7 @@ async function keeper(req, res, what) {
       if ('paused' in b) s.paused = !!b.paused;
       if ('fastSleep' in b) s.fastSleep = !!b.fastSleep;
       if ('coinsPerDay' in b) s.coinsPerDay = n(b.coinsPerDay, 0, 20);
+      if ('growEveryDays' in b) s.growEveryDays = Math.round(n(b.growEveryDays, 0, 60));
       if ('pauseWhenOut' in b) s.pauseWhenOut = !!b.pauseWhenOut;
       if ('buyBase' in b) s.buyBase = /^https?:\/\/[^\s]+$/.test(String(b.buyBase || '')) ? String(b.buyBase).replace(/\/$/, '') : ''; // where the Buy links on his website point (this server, as the keeper reaches it)
       if ('notifyUrl' in b) s.notifyUrl = /^https?:\/\/[^\s]+$/.test(String(b.notifyUrl || '')) ? String(b.notifyUrl) : ''; // a webhook (e.g. Home Assistant) that sends his diary to the keeper's phone

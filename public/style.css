@@ -182,3 +182,10 @@ button.nogl{border:0;background:rgba(255,255,255,.94);font:inherit;font-weight:7
 .ksub button{border:1px solid var(--line);background:var(--surface);border-radius:99px;padding:5px 12px;font-size:13px;cursor:pointer;color:var(--ink)}
 .ksub button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--on-accent,#fff)}
 #keeperTools.filtered > [data-g]:not(.on){display:none!important}
+
+/* folding sections: a tap on the title opens or shuts it */
+.fold > h2{cursor:pointer;user-select:none}
+.fold > h2::after{content:"▾";margin-left:6px;font-size:.8em;color:var(--muted)}
+.fold.shut > h2::after{content:"▸"}
+.fold.shut > :not(h2){display:none !important}
+.fold.shut{padding-block:10px}

@@ -351,7 +351,7 @@ function onHour(h, d) {
     if (next !== prev) { wlog('the weather turned ' + next); worldEvent({ kind: 'weather', where: 'outdoors', text: 'the weather turns ' + ({ clear: 'clear', cloudy: 'cloudy', wind: 'windy', fog: 'foggy', snow: 'to snow', rain: 'to rain' })[next] }); }
   }
   if (Math.random() < 0.12) { const ev = pick(AMBIENT.filter(e => !e.night || isDark(h))); if (ev) { wlog('ambient: ' + ev.text); worldEvent({ kind: 'ambient', where: ev.where, text: ev.text }); } }
-  if (h === 5 && config.growEveryDays > 0 && d > 1 && (d - 1) % config.growEveryDays === 0) growTown('time');
+  { const every = Number.isFinite(S.settings.growEveryDays) ? S.settings.growEveryDays : config.growEveryDays; if (h === 5 && every > 0 && d > 1 && (d - 1) % every === 0) growTown('time'); }
   for (const it of S.items) if (it.restock) it.sold = false;
 }
 // something happened at a time and place; perception decides whether Percy experienced it

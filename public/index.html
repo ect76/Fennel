@@ -100,7 +100,7 @@
         <span class="hint" id="keyStatus" role="status"></span>
       </form>
       <div id="keeperTools" hidden style="display:grid;gap:14px">
-        <nav class="ksub" id="kSub" aria-label="Keeper sections"><button type="button" data-g="him" aria-pressed="true">Percy</button><button type="button" data-g="make" aria-pressed="false">Make &amp; give</button><button type="button" data-g="shop" aria-pressed="false">Shops &amp; sales</button><button type="button" data-g="vil" aria-pressed="false">The village</button><button type="button" data-g="set" aria-pressed="false">Budget &amp; settings</button><button type="button" data-g="all" aria-pressed="false">Everything</button></nav>
+        <nav class="ksub" id="kSub" aria-label="Keeper sections"><button type="button" data-g="him" aria-pressed="true">Percy</button><button type="button" data-g="make" aria-pressed="false">Make</button><button type="button" data-g="shop" aria-pressed="false">Shops</button><button type="button" data-g="vil" aria-pressed="false">Village</button><button type="button" data-g="set" aria-pressed="false">Settings</button></nav>
         <form class="card" data-g="set" id="budgetForm">
           <h2 style="margin:0">Budget</h2>
           <p class="hint" id="usageLine"></p>
@@ -138,14 +138,19 @@
           <label class="fld">Size on the wall<select id="graffitiSize"><option value="1.2">Small</option><option value="2.2" selected>Medium</option><option value="3.6">Large</option></select></label>
           <div class="row"><button type="submit" class="btn primary">Choose a wall</button><span class="hint" id="graffitiStatus" role="status"></span></div>
         </form>
-        <form class="card" data-g="make" id="buildForm">
+        <div class="card" data-g="vil" id="fogCard"><h2 style="margin:0">The fog</h2>
+          <p class="hint">Pushing the fog back reveals a new stretch of road, sometimes with a new building on it, for him to discover.</p>
+          <label class="fld">Let it pull back by itself<select id="growEvery"><option value="0">Never (only when you push it)</option><option value="2">Every 2 days</option><option value="3">Every 3 days</option><option value="7">Every week</option><option value="14">Every fortnight</option></select></label>
+          <div class="row"><button type="button" class="btn primary" id="growBtn">Push back the fog now</button><span class="hint" id="fogStatus" role="status"></span></div>
+        </div>
+        <form class="card" data-g="vil" id="buildForm">
           <h2 style="margin:0">Build</h2>
           <label class="fld">Kind of building<select id="buildKind"><option value="house">House</option><option value="shop">Shop</option><option value="cafe">Café</option><option value="workshop">Workshop</option><option value="garden">Garden</option><option value="museum">Museum</option><option value="hall">Hall</option><option value="tower">Clock tower</option><option value="market">Market stall</option><option value="bakery">Bakery</option><option value="library">Library</option><option value="station">Railway station</option><option value="lookout">Lookout hill</option></select></label>
           <label class="fld">Name<input type="text" id="buildName" maxlength="50" placeholder="Hattersley's Hats"></label>
           <label class="fld">Anything about it (optional)<textarea id="buildDesc" maxlength="240"></textarea></label>
-          <div class="row"><button type="submit" class="btn primary">Choose a spot</button><button type="button" class="btn" id="growBtn">Push back the fog</button><span class="hint" id="buildStatus" role="status"></span></div>
+          <div class="row"><button type="submit" class="btn primary">Choose a spot</button><span class="hint" id="buildStatus" role="status"></span></div>
         </form>
-        <form class="card" data-g="make" id="stockForm">
+        <form class="card" data-g="shop" id="stockForm">
           <h2 style="margin:0">Stock a shop</h2>
           <p class="hint">Put something in a shop for him to find. He decides if it's worth saving up for.</p>
           <label class="fld">Shop<select id="stockShop"></select></label>
@@ -155,7 +160,7 @@
           <label class="fld">Picture (optional)<input type="file" id="stockImg" accept="image/*"></label>
           <div class="row"><button type="submit" class="btn primary">Put it in the window</button><span class="hint" id="stockStatus" role="status"></span></div>
         </form>
-        <form class="card" data-g="make" id="bookForm">
+        <form class="card" data-g="vil" id="bookForm">
           <h2 style="margin:0">Leave a book at the library</h2>
           <p class="hint">It sits on a reading table in the library. He may find it, read it, or never notice it.</p>
           <label class="fld">Title (taken from the page if you give a link)<input type="text" id="bookTopic" maxlength="80"></label>
@@ -178,14 +183,14 @@
           <label class="fld">A companion: what kind of animal, and what it looks like<input type="text" id="petDesc" maxlength="200" placeholder="a small scruffy ginger cat with a white bib"></label>
           <div class="row"><button type="submit" class="btn small">Send him a companion</button><span class="hint" id="petStatus" role="status"></span></div>
         </form>
-        <form class="card" data-g="make" id="shelfForm">
+        <form class="card" data-g="vil" id="shelfForm">
           <h2 style="margin:0">Library shelves</h2>
           <p class="hint">Books on all sorts of subjects (clean text from Wikipedia) on the library shelves. He sees a few spines each visit, can look along the shelves for more, and reads a part at a time with a bookmark.</p>
           <p class="hint" id="shelfCount"></p>
           <label class="fld">Add particular books (optional; one Wikipedia article title per line)<textarea id="shelfTitles" rows="3" placeholder="Lighthouse&#10;Honey bee&#10;Origami"></textarea></label>
           <div class="row"><button type="submit" class="btn small">Fill the shelves</button><span class="hint" id="shelfStatus" role="status"></span></div>
         </form>
-        <form class="card" data-g="make" id="visitorForm">
+        <form class="card" data-g="vil" id="visitorForm">
           <h2 style="margin:0">A visitor</h2>
           <p class="hint">Someone in a building for one day, while it's open. If he goes in, he can talk with them; they know the village as it really is and may answer some of the questions on his mind. Gone the next day.</p>
           <ul class="list" id="visitorList"></ul>
@@ -196,9 +201,9 @@
           <div class="row" style="border-top:1px solid var(--line);padding-top:10px"><label class="fld" style="width:90px">Day<input type="number" id="crowdDay" min="1"></label><button type="button" class="btn small" id="crowdGo">Bring everyone in Mossbrook back for that day</button></div>
           <p class="hint">One person in every shop, workshop, museum and house (anyone he has already met comes back to the same place). Each of them can talk with him, so a day like that can cost a few dollars if he talks a lot.</p>
         </form>
-        <div class="card" data-g="make"><h2 style="margin:0">Shop windows</h2><p class="hint">Every shop, café, workshop and museum fills its shelves with a few things he might want, enjoy or puzzle over, chosen to suit the shop. He sees what's in the window when he's close by, and the full stock inside.</p>
+        <div class="card" data-g="shop"><h2 style="margin:0">Shop windows</h2><p class="hint">Every shop, café, workshop and museum fills its shelves with a few things he might want, enjoy or puzzle over, chosen to suit the shop. He sees what's in the window when he's close by, and the full stock inside.</p>
           <div class="row"><button type="button" class="btn small" id="fillShops">Fill any empty shops now</button><button type="button" class="btn small" id="moreStock">Add new stock to every shop</button><span class="hint" id="fillStatus" role="status"></span></div></div>
-        <form class="card" data-g="make" id="scatterForm">
+        <form class="card" data-g="vil" id="scatterForm">
           <h2 style="margin:0">Coins to find</h2>
           <p class="hint">Coins dropped at the side of the roads, mostly ones he hasn't walked yet. He picks them up if he walks close enough (harder at night or in fog). Unfound coins are gone after ten days.</p>
           <div class="row"><label class="fld" style="flex:1;min-width:140px">Dropped each morning<input type="number" id="coinsPerDay" min="0" max="20" value="3"></label><button type="button" class="btn small" id="coinsPerDaySave">Save</button></div>

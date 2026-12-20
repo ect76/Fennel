@@ -272,7 +272,7 @@ $('#makeForm').addEventListener('submit', async e => {
   } catch (err) { st.textContent = err.message; }
 });
 $('#buildForm').addEventListener('submit', e => { e.preventDefault(); startPlacing('build', { kind: $('#buildKind').value, name: $('#buildName').value.trim(), desc: $('#buildDesc').value.trim() }, 'Tap an empty spot beside a road'); });
-$('#growBtn').onclick = async () => { try { const r = await kpost('grow', {}); $('#buildStatus').textContent = 'The fog pulled back along ' + (r.road || 'a road') + '.'; refreshState(); } catch (err) { $('#buildStatus').textContent = err.message; } };
+$('#growBtn').onclick = async () => { try { const r = await kpost('grow', {}); $('#fogStatus').textContent = 'The fog pulled back along ' + (r.road || 'a road') + '.'; refreshState(); } catch (err) { $('#buildStatus').textContent = err.message; } };
 { let last = '';
   const show = r => { $('#forgetSample').replaceChildren(...(r.sample || []).map(t => { const li = document.createElement('li'); li.textContent = t; return li; })); };
   $('#forgetForm').addEventListener('submit', async e => { e.preventDefault(); const st = $('#forgetStatus'); try { const r = await kpost('forget', { words: $('#forgetWords').value }); last = $('#forgetWords').value; show(r);
@@ -280,7 +280,7 @@ $('#growBtn').onclick = async () => { try { const r = await kpost('grow', {}); $
   $('#forgetWords').addEventListener('input', () => { $('#forgetGo').disabled = true; });
   $('#forgetGo').onclick = async () => { const st = $('#forgetStatus'); $('#forgetGo').disabled = true; try { const r = await kpost('forget', { words: last, confirm: true }); show({}); st.textContent = r.done ? 'Forgotten: ' + r.total + ' memories.' : 'Nothing to forget.'; refreshState(); } catch (err) { st.textContent = err.message; } };
 }
-{ let g = 'him'; try { g = localStorage.getItem('keeperSection') || 'him'; } catch {}
+{ let g = 'him'; try { g = localStorage.getItem('keeperSection') || 'him'; } catch {} if (g === 'all') g = 'him';
   const showG = v => { g = v; const tools = $('#keeperTools'); tools.classList.toggle('filtered', v !== 'all'); tools.querySelectorAll('[data-g]').forEach(el => { if (el.closest('#kSub')) return; el.classList.toggle('on', el.dataset.g === v); }); $('#kSub').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.g === v))); try { localStorage.setItem('keeperSection', v); } catch {} };
   $('#kSub').addEventListener('click', e => { const b = e.target.closest('button[data-g]'); if (b) showG(b.dataset.g); });
   showG(g);
@@ -351,6 +351,10 @@ function renderPrivate() {
     $('#costLine').textContent = cb.length ? 'Where today\'s spend went: ' + cb.map(([k, v]) => (NAMES[k.replace(/ \(Sonnet\)$/, '')] || k) + (/Sonnet/.test(k) ? ' on Sonnet' : '') + ' $' + v.toFixed(2)).join(' · ') : ''; }
   $('#usageLine').textContent = (PRIV.build ? 'Version ' + PRIV.build + ' · ' : '') + 'Today: ' + u.calls + ' of ' + b.callsPerDay + ' calls · about $' + u.cost.toFixed(3) + (b.spendPerDay ? ' of $' + b.spendPerDay : '') + ' · ' + u.searches + ' paid searches · ' + PRIV.freeSearch.searches + ' free searches (using ' + PRIV.searchVia + (PRIV.searchHealth && PRIV.searchHealth.searxng === 'failing' ? '; SearXNG is failing, so falling back' : '') + ')' + (PRIV.freeSearch.lastError ? ' · last search problem: ' + PRIV.freeSearch.lastError : '') + ' · ' + (u.mode === 'paused' ? 'paused' : 'pace: ' + u.pace) + (u.errors ? ' · ' + u.errors + ' errors (last: ' + u.lastError + ')' : '');
   if (document.activeElement && document.activeElement.closest && document.activeElement.closest('#budgetForm')) return;
+  { const ge = PRIV.settings.growEveryDays; const sel = $('#growEvery'); if (sel && document.activeElement !== sel) sel.value = String([0, 2, 3, 7, 14].includes(ge) ? ge : 0); }
+  { const local = ST.mindStatus && ST.mindStatus.local; // a local model: no paid searches, no Haiku/Sonnet choice, no bill
+    for (const id of ['#bSearch', '#bQuality', '#bBetterWrap', '#bSpend']) { const e = $(id); const w = e && (e.closest('label') || e); if (w) w.hidden = !!local; }
+    $('#costLine').hidden = !!local; }
   $('#bCalls').value = b.callsPerDay; $('#bSpend').value = b.spendPerDay; $('#bSearch').value = b.searchesPerDay; $('#bVia').value = PRIV.settings.searchVia || 'auto'; $('#bQuality').value = b.quality; $('#bSteps').value = b.sessionSteps; $('#bBetter').value = b.betterPerDay; $('#bBetterWrap').hidden = b.quality !== 'mixed'; $('#bBetterWrap').firstChild.textContent = 'Sonnet decisions per day (Mixed only; about 2p each; used today: ' + (PRIV.betterUsed || 0) + ')'; { const sp = $('#bSpeed'), v = String(PRIV.timeScale); if (![...sp.options].some(o => o.value === v)) { const o = el('option', null, v + '× (custom)'); o.value = v; sp.append(o); } sp.value = v; } $('#bFastSleep').value = PRIV.fastSleep ? '1' : '0'; $('#bPauseOut').value = PRIV.settings.pauseWhenOut === false ? '0' : '1'; $('#bPublish').value = PRIV.settings.publishApproved ? '1' : '0'; $('#bPublishWrap').hidden = !PRIV.publishing; $('#bPublishWrap').title = PRIV.permissions.publish_site ? 'He can publish right now.' : 'He can\'t publish right now.';
   $('#bPause').textContent = b.paused ? 'Resume his thinking' : 'Pause his thinking';
   const jw = $('#kJournal'); jw.textContent = '';
@@ -422,3 +426,15 @@ function renderKeeper() {
 refreshState();
 $('#skipSleep').onclick = async () => { const b = $('#skipSleep'); b.disabled = true; b.textContent = 'Skipping to morning…'; try { await kpost('skip-sleep', {}); } catch (err) { b.textContent = err.message; } setTimeout(() => { b.textContent = 'Skip to morning'; }, 4000); };
 $('#bQuality').addEventListener('change', () => { $('#bBetterWrap').hidden = $('#bQuality').value !== 'mixed'; });
+
+// the fog by itself: every N town days (0 = only when the keeper pushes it)
+$('#growEvery').addEventListener('change', async () => { const st = $('#fogStatus'); try { await kpost('settings', { growEveryDays: Number($('#growEvery').value) }); st.textContent = 'Saved.'; } catch (e) { st.textContent = e.message; } });
+// folding: every keeper card, and the longer sections of his mind and work, fold shut to their title; tap the title to open
+{ let open = {}; try { open = JSON.parse(localStorage.getItem('percy-open') || '{}'); } catch {}
+  const OPEN_BY_DEFAULT = /^(Right now|What he intends|Questions he has|Keeper key|His requests|Drawings|Projects)/;
+  const fold = el => { const h = el.querySelector(':scope > h2'); if (!h || el.classList.contains('fold')) return; const k = h.textContent.trim().slice(0, 40);
+    el.classList.add('fold'); if (!(k in open ? open[k] : OPEN_BY_DEFAULT.test(k))) el.classList.add('shut');
+    h.setAttribute('role', 'button'); h.tabIndex = 0;
+    const flip = () => { el.classList.toggle('shut'); open[k] = !el.classList.contains('shut'); try { localStorage.setItem('percy-open', JSON.stringify(open)); } catch {} };
+    h.addEventListener('click', flip); h.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); flip(); } }); };
+  document.querySelectorAll('#keeperTools > .card, #p-mind > div, #p-work > div').forEach(fold); }
