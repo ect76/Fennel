@@ -264,7 +264,7 @@ Agent.init(S, {
   writePage: o => Sessions.writePage({ ...o, publishPage }),
   readText: o => Sessions.readText(o),
   closerLook: (p, it, building) => C.closerLook(p, it, building),
-  tryOut: (it, how) => C.tryOut(it, how),
+  tryOut: (it, how, where) => C.tryOut(it, how, where),
   personReply: o => C.personReply(o),
   // design and print a real object at home: it becomes a thing in the village, on the grass by his cottage
   printObject: async (what, size) => {

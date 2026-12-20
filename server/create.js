@@ -81,8 +81,8 @@ Reply with only JSON: {"moments": [""], "play": [""]}`;
   return { moments: (r && Array.isArray(r.moments) ? r.moments : []).map(x => str(x, 160)).filter(Boolean).slice(0, 40), play: (r && Array.isArray(r.play) ? r.play : []).map(x => str(x, 160)).filter(Boolean).slice(0, 20) };
 }
 // What happens when he tries out something he owns that came with no instructions. Asked once per thing.
-export async function tryOut(item, how) {
-  const prompt = `Someone in a small village tries out a thing they own: ${item.name} (it looks like: ${item.look || 'an object'}${item.desc ? '; ' + item.desc : ''}). ${how ? 'What they do: ' + how + '. ' : ''}Say plainly what happens when it is used, tried or played with, in 15 to 45 words: what it does, how it feels, anything surprising. Real and ordinary, nothing magical.\nReply {"use": ""}`;
+export async function tryOut(item, how, where = '') {
+  const prompt = `Someone in a small village tries out ${where ? 'a thing they find in ' + where + ' (not theirs; they use it where it is)' : 'a thing they own'}: ${item.name} (it looks like: ${item.look || 'an object'}${item.desc ? '; ' + item.desc : ''}). ${how ? 'What they do: ' + how + '. ' : ''}Say plainly what happens when it is used, tried or played with, in 15 to 45 words: what it does, how it feels, anything surprising. Real and ordinary, nothing magical.\nReply {"use": ""}`;
   const r = await ask({ model: modelFor('world'), system: 'You describe things in a simulated world, factually. Reply with JSON only.', prompt, maxTokens: 300, purpose: 'world' });
   return str(r && r.use, 400);
 }

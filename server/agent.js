@@ -61,7 +61,8 @@ export function capabilities() {
   add('knock', 'place: a building id near him', 'knock on a door and see if anyone answers');
   if (S.tools.includes('printer')) add('print', 'what: the object to design and print, described properly (shape, size, colours, what it is for); size: small | medium', 'design and 3D-print a real object on the printer at home; afterwards it stands outside his cottage for anyone to see (filament for ' + S.filament + ' small print' + (S.filament === 1 ? '' : 's') + ' left; medium takes two; more filament is sold at the hardware shop)');
   { const pet = S.things.find(t => t.companion && t.status === 'ready'); if (pet) { const nm = P.petName(pet) || 'his companion'; add('play', 'how (optional)', 'spend time with ' + nm + ': play, a walk, a fuss'); add('feed_companion', '', 'give ' + nm + ' something to eat from the cupboard (' + S.pantry + ' in it)'); } }
-  if (S.inventory.some(i => !/paint/i.test(i.name))) add('use', 'thing: one of his belongings (id); how: what he does with it, in a few words (optional)', 'try out, play with, wear, read, grow or enjoy something he owns');
+  { const ins = S.inside && W.placeById(S.inside), here = ins && ins.inside && (ins.inside.items || []).some(i => !i.taken && !i.book);
+    if (here || S.inventory.some(i => !/paint/i.test(i.name))) add('use', 'thing: the id of one of his belongings, or of something in the room he is in; how: what he does with it, in a few words (optional)', 'try out, play with, wear, ring, wind, switch on or otherwise use something: his own things, or what is here in the room (it stays here)'); }
   if (known('post').length) add('check_post', '', 'collect any letters or parcels waiting for him at the post office (' + known('post').map(p => W.isOpen(p, h) ? 'open now' : 'shut now').join('') + ')');
   if (known('market').length) add('stall', '', 'the market stall: drawings he offered at the stall are left out, and the honesty tin is emptied');
   const orders = S.commissions.filter(c => c.status === 'read' || c.status === 'accepted');
@@ -564,13 +565,22 @@ function plan(type, args, minutes) {
         const r = await hooks.personReply({ visitor: v, place: W.placeById(v.place), said, questions: qs, facts: villageFacts(), others }); return { ...r, said, visitor: v.id }; } };
     }
     case 'use': {
-      const it = S.inventory.find(i => i.id === args.thing); if (!it) return fail(null, 'he does not own anything like that');
+      // his own belongings, or something in the room he is in (a kettle on a stove, a bell on a shelf, a crank on the wall): he can try those where they are
+      const roomItems = () => { const ins = S.inside && W.placeById(S.inside); return (ins && ins.inside && ins.inside.items || []).filter(i => !i.taken && !i.book); };
+      let it = S.inventory.find(i => i.id === args.thing) || roomItems().find(i => i.id === args.thing);
+      if (!it) { // a wrong id but a clear description ("put the kettle on the stove"): the thing whose name his words name
+        const said = new Set((String(args.thing || '') + ' ' + String(args.how || '')).toLowerCase().match(/[a-z]{4,}/g) || []);
+        const named = [...S.inventory, ...roomItems()].map(i => ({ i, n: (i.name.toLowerCase().match(/[a-z]{4,}/g) || []).filter(w => said.has(w)).length })).filter(x => x.n).sort((a, b) => b.n - a.n);
+        if (named.length && (named.length === 1 || named[0].n > named[1].n)) { it = named[0].i; args.thing = it.id; } }
+      if (!it) { const here = roomItems().slice(0, 8).map(i => i.id + ' ' + i.name).join('; ');
+        return fail(null, 'there is nothing with that id to use' + (here ? '; things here he could use: ' + here : S.inside ? '' : '; he can use his belongings, or things in a room he is inside')); }
+      args._here = !S.inventory.includes(it);
       if (/paint/i.test(it.name)) return fail(null, 'paint is for painting a wall (paint_wall)');
       const how = String(args.how || '').slice(0, 60);
       const way = how.toLowerCase().replace(/[^a-z ]/g, '').replace(/\b(the|a|an|it|and|to|again|then|see|how|with|on|of|its)\b/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
       it.ways = it.ways || {}; args._way = way;
       const need = !it.use ? 'use' : way && !it.ways[way] && Object.keys(it.ways).length < 8 ? 'way' : null;
-      return { minutes: 25, caption: (how || 'trying out') + ' the ' + it.name, work: !need || !hooks.tryOut || !canCall() ? null : async () => { try { const t = await hooks.tryOut(it, how); if (need === 'use') it.use = t; else it.ways[way] = t; } catch {} return {}; } };
+      return { minutes: 25, caption: (how || 'trying out') + ' the ' + it.name, work: !need || !hooks.tryOut || !canCall() ? null : async () => { try { const t = await hooks.tryOut(it, how, args._here ? (W.placeById(S.inside) || {}).name : ''); if (need === 'use') it.use = t; else it.ways[way] = t; } catch {} return {}; } };
     }
     case 'take': { const p = W.placeById(S.inside); if (!p || !p.inside) return fail(null, 'he is not inside anywhere with things to take'); return { place: p.id, enter: true }; }
     case 'read': return planRead(args);
@@ -822,7 +832,8 @@ function interpret(a, outcome, facts) {
       x.importance = 5; break;
     }
     case 'use': {
-      const it = S.inventory.find(i => i.id === a.args.thing); if (!it) break;
+      const ins = S.inside && W.placeById(S.inside);
+      const it = S.inventory.find(i => i.id === a.args.thing) || (ins && ins.inside && (ins.inside.items || []).find(i => i.id === a.args.thing)); if (!it) break;
       it.usedTimes = (it.usedTimes || 0) + 1; const how = String(a.args.how || '').slice(0, 60);
       const w = a.args._way && it.ways && it.ways[a.args._way], seenWay = (it.seenWays = it.seenWays || {}), key = w ? a.args._way : '';
       const again = (seenWay[key] || 0) > 0; seenWay[key] = (seenWay[key] || 0) + 1;
