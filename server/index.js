@@ -170,9 +170,16 @@ function notifyDiary(x) {
   if (x.made.length || x.drawings.length) bits.push('Made: ' + [...x.made, ...x.drawings.map(d => d.title)].join('; '));
   if (x.met.length) bits.push('Met: ' + x.met.join('; '));
   if (x.learned.length) bits.push('Learned: ' + x.learned.slice(0, 3).map(l => l.text || l).join('; '));
-  const site = Pub.enabled() ? Pub.siteUrl() + 'diary/' : (config.publicUrl || 'http://192.168.0.15:' + config.port + '/');
+  const here = (S.settings.buyBase || config.publicUrl || 'http://192.168.0.15:' + config.port).replace(/\/$/, '') + '/diary';
+  const site = Pub.enabled() && !Pub.pubStatus.lastError ? Pub.siteUrl() + 'diary/' : here; // his website is only up to date when publishing works
   fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: "Percy's diary, day " + x.day, message: bits.join('\n\n').slice(0, 1800), url: site }), signal: AbortSignal.timeout(15000) })
     .catch(e => console.warn('[percy] diary notification failed:', e.message));
+}
+// his diary as a page: on his website (img/, ../) or served here at /diary (/media/drawings/, /)
+function diaryHTML(imgBase, back, backText) {
+  const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const entries = S.diary.slice().reverse().map(x => `<article><h2>Day ${x.day}</h2><p>${e(x.text)}</p>${x.met.length ? '<p class="meta">Met: ' + e(x.met.join('; ')) + '</p>' : ''}${x.learned.length ? '<h3>What I learned</h3><ul>' + x.learned.map(l => '<li>' + e(l) + '</li>').join('') + '</ul>' : ''}${x.made.length ? '<h3>What I made</h3><ul>' + x.made.map(m => '<li>' + e(m) + '</li>').join('') + '</ul>' : ''}${x.drawings.length ? '<div class="grid">' + x.drawings.map(d => `<figure><img src="${imgBase}${d.id}.svg" alt="${e(d.title)}" loading="lazy"><figcaption>${e(d.title)}</figcaption></figure>`).join('') + '</div>' : ''}</article>`).join('');
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Percy's diary</title><style>:root{--bg:#f7f3ea;--fg:#2a2620;--muted:#7a7266;--line:#e3dccd;--accent:#b5562b}@media (prefers-color-scheme:dark){:root{--bg:#1d1b18;--fg:#ece6da;--muted:#a59d8f;--line:#3a352e;--accent:#e08a5c}}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 Georgia,serif;padding:24px max(16px,env(safe-area-inset-left))}main{max-width:720px;margin:0 auto}h1{font-size:2.2rem;margin:0 0 4px}h2{border-top:1px solid var(--line);padding-top:24px;margin-top:32px;color:var(--accent)}h3{font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}.meta{color:var(--muted);font-size:.95rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}figure{margin:0}img{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff}figcaption{font-size:.85rem;color:var(--muted)}a{color:var(--accent)}</style></head><body><main><p><a href="${back}">← ${backText}</a></p><h1>Percy's diary</h1><p class="meta">What I did, and what I learned, each day in Mossbrook. Written each night.</p>${entries}</main></body></html>`;
 }
 function writeDiary(day) {
   const sum = S.mind.summaries.find(s => s.day === day); if (!sum) return;
@@ -185,9 +192,7 @@ function writeDiary(day) {
   notifyDiary({ day, text: sum.text, learned, drawings, made, met });
   if (!Pub.enabled() || !permissions().publish_site) return;
   for (const d of drawings) { try { Pub.queueFile('diary/img/' + d.id + '.svg', fs.readFileSync(path.join(MEDIA, 'drawings', d.id + '.svg'), 'utf8'), 'a drawing for the diary'); } catch {} }
-  const e = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const entries = S.diary.slice().reverse().map(x => `<article><h2>Day ${x.day}</h2><p>${e(x.text)}</p>${x.met.length ? '<p class="meta">Met: ' + e(x.met.join('; ')) + '</p>' : ''}${x.learned.length ? '<h3>What I learned</h3><ul>' + x.learned.map(l => '<li>' + e(l) + '</li>').join('') + '</ul>' : ''}${x.made.length ? '<h3>What I made</h3><ul>' + x.made.map(m => '<li>' + e(m) + '</li>').join('') + '</ul>' : ''}${x.drawings.length ? '<div class="grid">' + x.drawings.map(d => `<figure><img src="img/${d.id}.svg" alt="${e(d.title)}" loading="lazy"><figcaption>${e(d.title)}</figcaption></figure>`).join('') + '</div>' : ''}</article>`).join('');
-  Pub.queueFile('diary/index.html', `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Percy's diary</title><style>:root{--bg:#f7f3ea;--fg:#2a2620;--muted:#7a7266;--line:#e3dccd;--accent:#b5562b}@media (prefers-color-scheme:dark){:root{--bg:#1d1b18;--fg:#ece6da;--muted:#a59d8f;--line:#3a352e;--accent:#e08a5c}}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.6 Georgia,serif;padding:24px max(16px,env(safe-area-inset-left))}main{max-width:720px;margin:0 auto}h1{font-size:2.2rem;margin:0 0 4px}h2{border-top:1px solid var(--line);padding-top:24px;margin-top:32px;color:var(--accent)}h3{font-size:1rem;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}.meta{color:var(--muted);font-size:.95rem}.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}figure{margin:0}img{width:100%;border:1px solid var(--line);border-radius:6px;background:#fff}figcaption{font-size:.85rem;color:var(--muted)}a{color:var(--accent)}</style></head><body><main><p><a href="../">← Percy's site</a></p><h1>Percy's diary</h1><p class="meta">What I did, and what I learned, each day in Mossbrook. Written each night.</p>${entries}</main></body></html>`, 'diary: day ' + day);
+  Pub.queueFile('diary/index.html', diaryHTML('img/', '../', 'Percy\'s site'), 'diary: day ' + day);
   siteIndex();
 }
 let shelving = false;
@@ -433,6 +438,7 @@ const server = http.createServer(async (req, res) => {
     let m;
     if ((req.method === 'GET' || req.method === 'HEAD') && (m = p.match(/^\/__preview\/([a-z0-9-]+)\/?(.*)$/))) { if (!isLoopback(req)) return send(res, 403, 'preview is only for his own browser', 'text/plain'); return serveProjectFile(res, req, m[1], m[2]); }
     if ((req.method === 'GET' || req.method === 'HEAD') && (m = p.match(/^\/projects\/([a-z0-9-]+)\/?(.*)$/))) { if (!S.projects.some(x => x.slug === m[1])) return send(res, 404, 'not found', 'text/plain'); return serveProjectFile(res, req, m[1], m[2]); }
+    if ((req.method === 'GET' || req.method === 'HEAD') && /^\/diary\/?$/.test(p)) return send(res, 200, diaryHTML('/media/drawings/', '/', 'Mossbrook'), 'text/html; charset=utf-8');
     if (req.method === 'GET' || req.method === 'HEAD') {
       const route = { '/': 'index.html', '/shop': 'shop.html', '/requests': 'requests.html', '/research': 'research.html', '/buy': 'buy.html' }[p.replace(/(.)\/$/, '$1')];
       const file = path.normalize(path.join(PUBLIC, route || p)); if (!file.startsWith(PUBLIC)) return send(res, 403, 'no', 'text/plain');
