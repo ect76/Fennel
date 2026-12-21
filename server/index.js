@@ -187,9 +187,9 @@ function writeDiary(day) {
   const drawings = S.drawings.filter(d => d.day === day).map(d => ({ id: d.id, title: d.title }));
   const made = S.things.filter(t => t.by === 'percy' && t.day === day && t.status === 'ready').map(t => t.name);
   const met = (S.visitors || []).filter(v => v.day === day && v.talks.length).map(v => (v.name || 'someone') + ' at ' + ((W.placeById(v.place) || {}).name || 'a shop'));
-  S.diary = (S.diary || []).filter(e => e.day !== day).concat({ day, text: sum.text, learned, drawings, made, met }).sort((a, b) => a.day - b.day).slice(-400);
+  S.diary = (S.diary || []).filter(e => e.day !== day).concat({ day, text: sum.diary || sum.text, learned, drawings, made, met }).sort((a, b) => a.day - b.day).slice(-400);
   save();
-  notifyDiary({ day, text: sum.text, learned, drawings, made, met });
+  notifyDiary({ day, text: sum.diary || sum.text, learned, drawings, made, met });
   if (!Pub.enabled() || !permissions().publish_site) return;
   for (const d of drawings) { try { Pub.queueFile('diary/img/' + d.id + '.svg', fs.readFileSync(path.join(MEDIA, 'drawings', d.id + '.svg'), 'utf8'), 'a drawing for the diary'); } catch {} }
   Pub.queueFile('diary/index.html', diaryHTML('img/', '../', 'Percy\'s site'), 'diary: day ' + day);
@@ -259,6 +259,15 @@ function saveWall(g, svg) { if (typeof svg !== 'string') return; writeMedia('gra
 const streams = new Set();
 Agent.init(S, {
   save, permissions, watchers: () => streams.size, saveDrawing, saveWall, shopChanged,
+  searchFree: () => searchVia() !== 'claude',
+  bookText: async item => { // a book he carries with nothing in it yet: decide what it is about, and fill it from Wikipedia
+    const { ask, modelFor } = await import('./claude.js');
+    const pulls = (S.mind.pulls || []).map(x => x.what).join('; ');
+    let title = '';
+    try { const r = await ask({ model: modelFor('decide'), system: 'You pick the subject of a book in a small village in the United Kingdom.', prompt: 'A book: ' + item.name + '. It looks like: ' + (item.look || '') + (item.desc ? ' (' + item.desc + ')' : '') + (item.use ? ' Inside: ' + item.use : '') + '\nWhat the penguin who owns it has been curious about lately: ' + (pulls || 'nothing in particular') + '.\nName the English Wikipedia article this book is most plausibly about: a real, existing article title, on a general subject that fits how the book looks and, if it fits, what he has been curious about (for a field guide to British plants, say "Flora of Great Britain"). Reply {"title": ""}', maxTokens: 200, purpose: 'book' }); title = str(r && r.title, 120); } catch {}
+    for (const t of [title, 'Wildflower', SHELF[Math.floor(Math.random() * SHELF.length)]].filter(Boolean)) { try { const b = await wikiText(t); if (b.text && b.text.length > 800) return b; } catch {} }
+    return null;
+  },
   research: o => Sessions.research({ ...o, how: searchVia(), siteInfo }),
   code: o => Code.code({ ...o, how: searchVia(), permissions: permissions(), publishProject, shopChanged, siteInfo }),
   writePage: o => Sessions.writePage({ ...o, publishPage }),
@@ -373,7 +382,29 @@ function readRaw(req, limit = 65536) { return new Promise((resolve, reject) => {
 function readBody(req, limit = 10000) { return readRaw(req, limit).then(d => { try { return d ? JSON.parse(d) : {}; } catch { throw new Error('bad json'); } }); }
 const eq = (a, b) => { if (!b || typeof a !== 'string') return false; const x = crypto.createHash('sha256').update(a).digest(), y = crypto.createHash('sha256').update(b).digest(); return crypto.timingSafeEqual(x, y); };
 function send(res, code, body, type = 'application/json') { res.writeHead(code, { 'content-type': type, 'cache-control': 'no-store' }); res.end(typeof body === 'string' ? body : JSON.stringify(body)); }
-function payIn(opts) { const r = W.receivePayment(opts); if (!r.duplicate) { save(); if (r.listing) shopChanged(); } return r; }
+function payIn(opts) { const r = W.receivePayment(opts); if (!r.duplicate) { try { Mem.episode({ what: r.envelope.coins + ' coins went into his purse: ' + (r.envelope.forTitle ? 'someone paid for ' + r.envelope.forTitle : 'a payment arrived') + (r.envelope.from ? ' (from ' + r.envelope.from + ')' : '') + '; any note with it waits at the post office', kind: 'paid', importance: 3 }); } catch {} save(); if (r.listing) shopChanged(); } return r; }
+// someone played one of his games and put a coin in: it goes straight into his purse
+const playsBy = new Map();
+function payForPlay(slug, ip, n) {
+  const proj = S.projects.find(x => x.slug === slug); if (!proj) return { error: 'no such game' };
+  const now = Date.now(), mine = (playsBy.get(ip) || []).filter(t => now - t < 86400000);
+  if (mine.length && now - mine[mine.length - 1] < 5000) return { error: 'One coin at a time.' };
+  if (mine.length >= 60) return { error: 'That is plenty of coins for today. Thank you!' };
+  mine.push(now); playsBy.set(ip, mine);
+  const coins = Math.max(1, Math.min(5, Math.round(Number(n) || 1)));
+  S.coins += coins; S.earned.real = (S.earned.real || 0) + coins; proj.plays = (proj.plays || 0) + 1; proj.coinsIn = (proj.coinsIn || 0) + coins;
+  const today = W.dayOf(S.t); proj.playsToday = proj.lastPlayDay === today ? (proj.playsToday || 0) + 1 : 1; proj.lastPlayDay = today;
+  if (proj.playsToday === 1 || proj.playsToday % 5 === 0) { try { Mem.episode({ what: 'someone played his ' + (proj.title || slug) + ' and put ' + coins + ' coin' + (coins > 1 ? 's' : '') + ' in; it went straight into his purse (' + proj.playsToday + ' play' + (proj.playsToday > 1 ? 's' : '') + ' today, ' + proj.plays + ' ever)', kind: 'paid', importance: proj.playsToday === 1 ? 3 : 2, refs: { project: [proj.id] } }); } catch {} }
+  W.wlog('someone played ' + (proj.title || slug) + ': +' + coins + ' coin' + (coins > 1 ? 's' : '')); W.bump(); save();
+  return { ok: true, coins, total: S.coins };
+}
+// added to every page of his projects served here: a coin slot that really pays him
+const COIN_SLOT = `<script>(function(){var slug=(location.pathname.match(/\/projects\/([a-z0-9-]+)/)||[])[1];if(!slug)return;
+window.percyCoin=function(n){return fetch('/api/play',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({slug:slug,coins:n||1})}).then(function(r){return r.json()}).catch(function(){return{error:'offline'}})};
+document.addEventListener('click',function(e){var b=e.target&&e.target.closest&&e.target.closest('[data-percy-coin],button,a,input[type=button],input[type=submit]');if(!b)return;var t=(b.getAttribute('data-percy-coin')!==null?'coin':'')+' '+(b.textContent||b.value||'');
+if(b.getAttribute('data-percy-coin')===null&&!/insert\s+(a\s+)?coins?|\bpay\b.*\bcoin|\(\s*\d+\s+coins?\s*\)|coin\s*(&|and)\s*play|play\s+again/i.test(t))return;
+var m=t.match(/(\d+)\s+coins?/i);window.percyCoin(Number(b.getAttribute('data-percy-coin'))||(m?Number(m[1]):1));},true);})();</script>`;
+function addCoinSlot(html) { return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, COIN_SLOT + '</body>') : html + COIN_SLOT; }
 // his project files, served with a sandbox policy so their scripts can never touch this site's storage or the keeper's key
 function serveProjectFile(res, req, slugPart, rest) {
   const base = WS.dir(slugPart), file = path.normalize(path.join(base, decodeURIComponent(rest || 'index.html')));
@@ -382,7 +413,7 @@ function serveProjectFile(res, req, slugPart, rest) {
     const f = !err && st.isDirectory() ? path.join(file, 'index.html') : file;
     fs.readFile(f, (e2, data) => {
       if (e2) return send(res, 404, 'not found', 'text/plain');
-      if (/\.html?$/i.test(f)) data = Pub.fillShop(data.toString('utf8'), shopData());
+      if (/\.html?$/i.test(f)) { data = Pub.fillShop(data.toString('utf8'), shopData()); if (/^\/projects\//.test(req.url)) data = addCoinSlot(data); }
       res.writeHead(200, { 'content-type': TYPES[path.extname(f)] || 'text/plain; charset=utf-8', 'cache-control': 'no-store', 'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals', 'x-content-type-options': 'nosniff' });
       res.end(req.method === 'HEAD' ? undefined : data);
     });
@@ -406,6 +437,11 @@ const server = http.createServer(async (req, res) => {
       if (S.notes.filter(n => !n.read).length >= 15) return send(res, 429, { error: 'The stone is full of unread notes. Try again later.' });
       lastNoteBy.set(ip, Date.now()); S.notes.unshift({ id: uid(), text, from, day: W.dayOf(S.t), read: false }); if (S.notes.length > 100) S.notes.pop();
       W.wlog('a visitor left a note under the stone'); W.bump(); save(); return send(res, 200, { ok: true });
+    }
+    if (req.method === 'OPTIONS' && p === '/api/play') { res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST', 'access-control-allow-headers': 'content-type' }); return res.end(); }
+    if (req.method === 'POST' && p === '/api/play') {
+      const b = await readBody(req, 2000); const r = payForPlay(String(b.slug || ''), ipOf(req), b.coins);
+      res.writeHead(r.error ? 429 : 200, { 'content-type': 'application/json', 'access-control-allow-origin': '*' }); return res.end(JSON.stringify(r));
     }
     if (req.method === 'POST' && p === '/api/buy') {
       const b = await readBody(req); const ip = ipOf(req);

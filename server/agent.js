@@ -10,6 +10,7 @@ import * as Town from './town.js';
 import * as C from './create.js';
 import { chat, canCall, canSearch, modelFor, pace, callsLeft, budget , fixInput } from './claude.js';
 import { uid, str, clamp, plain } from './util.js';
+import * as Search from './search.js';
 
 let S = null, hooks = { save: () => {}, research: null, code: null, writePage: null, publishPage: null, saveDrawing: null, saveWall: null, permissions: () => ({}), watchers: () => 0 };
 export function init(state, h) {
@@ -41,7 +42,9 @@ export function capabilities() {
   add('enter', 'place: a place he has seen (id or name)', 'some places only open at certain hours');
   add('look', 'at: "around", a thing, an item in this room or a place (id or how he knows it), "sky" or "fog"; minutes (optional)', '');
   add('take', 'item: something in the room he is in (id or name)', 'only small things');
-  add('read', 'what: "notes" (papers under the standing stone, when he is there), "letters" (post he has collected), or an item in this room that has writing (id or name)', '');
+  { const books = S.inventory.filter(i => i.text || /book|guide|manual|almanac|atlas/i.test(i.name + ' ' + (i.look || ''))).map(i => i.id + ' (' + i.name + ')').slice(0, 6);
+    const shelves = libs.map(l => { const sh = (l.inside && l.inside.shelf) || []; const unread = sh.filter(b => !b.readPos).length; return sh.length ? l.name + ' has ' + sh.length + ' books on every subject, ' + unread + ' he has never opened (' + (W.isOpen(l, h) ? 'open now' : 'shut now') + ')' : ''; }).filter(Boolean);
+    add('read', 'what: "notes" (papers under the standing stone, when he is there), "letters" (post he has collected), an item in this room that has writing, a library book (when he is in the library), or a book he carries (id or name)', [books.length ? 'books he carries: ' + books.join('; ') : '', shelves.join('; ')].filter(Boolean).join('; ')); }
   const foodNotes = ['home: ' + S.pantry + ' left in the cupboard'].concat(known('bakery').concat(known('cafe')).map(p => p.id + ' (' + p.name + ', 2 coins, ' + (W.isOpen(p, h) ? 'open now' : 'shut now') + ')'));
   add('eat', 'where: ' + foodNotes.join('; '), 'eat now; he has ' + S.coins + ' coins');
   if (known('bakery').length) add('stock_up', 'loaves: how many to buy (1 to 6, 2 coins each); where: the bakery (optional)', 'buy loaves at the bakery to carry home and keep in the cupboard for later, whether or not he is hungry now');
@@ -49,7 +52,7 @@ export function capabilities() {
   add('sleep', '', 'in his bed at home; ends in the morning'); add('nap', 'minutes', 'at home'); add('rest', 'minutes', 'wherever he is'); add('wait', 'minutes', 'stay and watch what happens');
   add('think', 'about; minutes', 'nothing changes in the world');
   add('review', 'what: "notes" (his own written notes and pages), "requests", "letters", a research id (an earlier investigation), a project id, or "ideas"', 'reads back his own past work, wherever he is');
-  add('research', 'question; why; continue (optional: the id of an earlier investigation to carry on); where: ' + computers.join(' or '), perms.web_search ? (canSearch() ? 'searches the web and opens pages; a few steps per sitting, continued another time' : 'no web searches left today: only notes and anything already found') : 'web search is not available');
+  add('research', 'question; why; continue (optional: the id of an earlier investigation to carry on); where: ' + computers.join(' or '), perms.web_search ? ((hooks.searchFree && hooks.searchFree() ? Search.canLocal() : canSearch()) ? 'searches the web and opens pages; a few steps per sitting, continued another time' : 'no web searches left today: only notes and anything already found') : 'web search is not available');
   add('code', 'project: an existing project id, or "new" with a title; goal (what to do this sitting); where: ' + computers.join(' or '), 'writes files, runs code, checks pages in a browser, keeps versions' + (perms.publish_site ? ', publishes to his website' : '') + '; a few steps per sitting, continued another time');
   add('write', 'kind: "page" (something for others to read) or "notes" (private); about; title; publish: true/false', perms.publish_site ? 'pages can go on his website' : '');
   add('draw', 'subject (describe it as he has seen it); offer_at_stall: true/false', 'at home or wherever he is');
@@ -109,7 +112,7 @@ const sameChoice = (a, b) => { const k = c => JSON.stringify({ t: c.type, a: Obj
 function nearVisitor() { if (S.inside) return null; return S.town.places.find(p => p.door && W.visitorAt(p.id) && Math.hypot(p.door.x - S.pos.x, p.door.z - S.pos.z) < 12 && S.mind.knownPlaces[p.id]) || null; }
 // the village as it really is, for someone who lives there (a keeper's visitor) to draw on
 function villageFacts() {
-  const L = ['Mossbrook is a small village; fog lies around its edges. Hardly anyone is ever about; the shops are stocked and people pay by leaving coins.'];
+  const L = ['Mossbrook is a small village in the United Kingdom (Britain): British weather, birds, plants, money and seasons; fog lies around its edges. Hardly anyone is ever about; the shops are stocked and people pay by leaving coins.'];
   for (const p of S.town.places) { const T = W.TYPES[p.type]; L.push('- ' + p.name + ' (' + T.label + (T.open ? ', open ' + T.open[0] + ':00 to ' + T.open[1] + ':00' : '') + ')' + (p.detail ? ': ' + p.detail : '') + (p.inside && p.inside.items ? '; inside: ' + p.inside.items.slice(0, 8).map(i => (i.name || i.look) + (i.detail ? ' (' + i.detail + ')' : '')).join('; ') : '') + (p.inside && p.inside.shelf && p.inside.shelf.length ? '; on its shelves, books on: ' + p.inside.shelf.map(b => b.title).join(', ') : '') + (S.items.some(i => i.shop === p.id && !i.sold) ? '; for sale: ' + S.items.filter(i => i.shop === p.id && !i.sold).map(i => i.name + ' ' + i.price + ' coins').join(', ') : '')); }
   for (const th of S.things || []) if (S.mind.knownThings[th.id]) L.push('- outdoors near ' + (W.roadAt(th.x, th.z) || 'the village') + ': ' + (th.name || 'a thing') + ' (' + (th.look || '') + ')' + (th.label ? ' lettered "' + th.label + '"' : '') + (th.detail ? '; ' + th.detail : ''));
   return L.join('\n').replace(new RegExp(NOT_AGAIN.source, 'gi'), '').slice(0, 9000);
@@ -332,7 +335,7 @@ function applyMind(r, j) {
     S.feelings = S.feelings || []; const last = S.feelings[S.feelings.length - 1];
     if (!last || last.word !== S.feeling.word || S.t - last.t > 120) { S.feelings.push({ ...S.feeling, day: W.dayOf(S.t), time: W.hhmm(S.t), doing: str((r.caption || (r.action && r.action.type) || ''), 60) }); if (S.feelings.length > 400) S.feelings.shift(); }
   }
-  const thought = str(plain(r.thought), 400);
+  const thought = str(plain(r.thought), 2500);
   if (thought) S.thought = { text: thought, src: 'claude', t: S.t };
   j.thought = thought; j.expectation = str(r.expectation, 300); j.caption = str(r.caption, 100);
 }
@@ -660,17 +663,29 @@ function planRead(args) {
     const sp = (S.town.places || []).filter(p => p.signText && S.mind.knownPlaces[p.id]).find(p => w.toLowerCase().includes(p.signText.toLowerCase()) || w.includes(p.id) || (S.pos && Math.hypot(p.x - S.pos.x, p.z - S.pos.z) < 15));
     if (sp) return { minutes: 3, caption: 'reading a sign', instant: { facts: ['read the sign at ' + sp.name + ': "' + sp.signText + '"'] } };
   }
-  const it = inside && inside.inside && (inside.inside.items.find(i => i.id === w && !i.taken) || (inside.inside.shelf || []).find(b => b.id === w || b.title.toLowerCase() === q || (q.length > 3 && b.title.toLowerCase().includes(q))));
+  let it = inside && inside.inside && (inside.inside.items.find(i => i.id === w && !i.taken) || (inside.inside.shelf || []).find(b => b.id === w || b.title.toLowerCase() === q || (q.length > 3 && b.title.toLowerCase().includes(q))));
+  // something he carries (a book from his bag): read it wherever he is
+  const mine = !it && S.inventory.find(i => i.id === w || (q.length > 3 && String(i.name || '').toLowerCase().includes(q)));
+  if (mine) {
+    if (!mine.text && /book|guide|manual|almanac|atlas|journal|diary|pamphlet|leaflet|booklet/i.test(mine.name + ' ' + mine.look)) {
+      if (!hooks.bookText) return fail(null, 'the pages are too faded to read');
+      return { minutes: 15, caption: 'opening a book', work: async () => { try { const b = await hooks.bookText(mine); if (b && b.text) { mine.text = b.text; mine.book = true; mine.name = 'a book: ' + b.title; mine.readPos = 0; return { facts: ['opened ' + (mine.look || 'the book').replace(/\.$/, '') + ' properly: it is a book called "' + b.title + '", about ' + Math.max(1, Math.ceil(b.text.length / 15000)) + ' parts long; he can read it, a part at a time'] }; } } catch (e) { console.warn('[percy] bookText:', e.message); } return { facts: ['the book will not give up its title just now'] }; } };
+    }
+    if (mine.text) it = mine;
+    else return fail(null, 'there is nothing written in ' + mine.name);
+  }
+  const where = inside ? 'in ' + inside.name : W.whereWords();
   if (it && it.text && it.text.length > 700 && hooks.readText) { // long texts are read a part at a time, with a bookmark
     let pos = it.readPos || 0; if (pos >= it.text.length) { pos = 0; it.partsRead = 0; }
     let end = Math.min(it.text.length, pos + 15000); if (end < it.text.length) { const br = it.text.lastIndexOf('\n\n', end); if (br > pos + 5000) end = br; }
     const part = it.text.slice(pos, end), total = Math.max(1, Math.ceil(it.text.length / 15000)), n = Math.min(total, (pos ? it.partsRead || 1 : 0) + 1);
     const title = it.book ? it.name.replace(/^a book: /, '') : it.look.slice(0, 60);
     return { minutes: clamp(Math.round(part.length / 120), 20, 150), caption: 'reading', work: async () => {
-      it.examined = true; const r = await hooks.readText({ title, text: part, where: 'in ' + inside.name, part: total > 1 ? { n, total, start: pos === 0, end: end >= it.text.length } : null });
+      it.examined = true; const r = await hooks.readText({ title, text: part, where, part: total > 1 ? { n, total, start: pos === 0, end: end >= it.text.length } : null });
       it.readPos = end; it.partsRead = n; if (r && r.facts && total > 1) r.facts.push(end >= it.text.length ? 'that was the end of it' : 'left a bookmark about ' + Math.round(100 * end / it.text.length) + '% of the way through');
       return r; } };
   }
+  if (it && it.text && S.inventory.includes(it)) return { minutes: 5, caption: 'reading', instant: { facts: ['read ' + it.name + ': "' + it.text + '"'] } };
   if (w === 'notes') { const p = known('stone')[0]; if (!p) return fail(null, 'he does not know of any notes'); return { place: p.id, minutes: 15 }; }
   if (w === 'letters') return { minutes: 10 };
   return { minutes: 12 };
@@ -870,15 +885,15 @@ async function consolidate() {
   const day = W.dayOf(S.t) - (W.hourOf(S.t) < 12 ? 1 : 0);
   const eps = S.mind.episodic.filter(e => e.day === day);
   if (eps.length < 3 || S.mind.summaries.some(s => s.day === day)) return;
-  const prompt = `These are the actual records of Percy's day ${day}, in order:\n${eps.map(e => e.time + ' ' + e.what + (e.outcome ? ' → ' + e.outcome : '') + (e.words ? ' ("' + e.words + '")' : '')).join('\n')}\n\nCurrent views he holds about himself and things (with ids):\n${S.mind.personal.filter(p => !p.revisedBy).slice(-20).map(p => p.id + ' ' + p.kind + ': ' + p.text).join('\n') || 'none yet'}\n\nWrite a short factual summary of the day (what happened, not what it meant). Then, ONLY if the records actually support it, note at most two changes to his views (a new view with the episode evidence, or a revision of an existing one by id) and at most two practical lessons. Empty lists are normal. Do not invent new interests, wants, research topics or feelings that the records don't show.\n\nWhat has been pulling at him lately (from his earlier days and this one; keep what still holds, drop what has faded):\n${(S.mind.pulls || []).map(x => '- ' + x.what + ' (since day ' + x.since + ')').join('\n') || '- nothing named yet'}\nRecent days, summarised: ${S.mind.summaries.slice(-5).map(x => 'day ' + x.day + ': ' + x.text).join(' | ').slice(0, 2500) || 'none'}\nName at most three subjects that genuinely keep drawing him back across days (the records must show him returning to them; things he has said he is done with do not count). For each: what it is, in a few words; the evidence; one thing he could MAKE of it that he has not made yet (a drawing, a page, a little website, a guide, a collection, a printed object, a painted wall...); and, only if going further really needs something from outside the village that he lacks (a tool, a material, a book, a visit from someone who knows, a permission), what that is, else empty. Empty list if nothing keeps drawing him.\nAnswer with the respond tool: {"summary": "", "views": [{"kind": "preference|opinion|association|self", "text": "", "replaces": "id or empty"}], "lessons": [{"skill": "", "text": "", "worked": true}], "pulls": [{"what": "", "evidence": "", "make": "", "need": ""}]}`;
+  const prompt = `These are the actual records of Percy's day ${day}, in order:\n${eps.map(e => e.time + ' ' + e.what + (e.outcome ? ' → ' + e.outcome : '') + (e.words ? ' ("' + e.words + '")' : '')).join('\n')}\n\nCurrent views he holds about himself and things (with ids):\n${S.mind.personal.filter(p => !p.revisedBy).slice(-20).map(p => p.id + ' ' + p.kind + ': ' + p.text).join('\n') || 'none yet'}\n\nWrite a short factual summary of the day (what happened, not what it meant), in at most 120 words. Also write his diary entry for the day: in his own voice (first person, as Percy), 150 to 400 words, covering what he did, found out, made and wondered about, complete sentences, no cut-offs. Then, ONLY if the records actually support it, note at most two changes to his views (a new view with the episode evidence, or a revision of an existing one by id) and at most two practical lessons. Empty lists are normal. Do not invent new interests, wants, research topics or feelings that the records don't show.\n\nWhat has been pulling at him lately (from his earlier days and this one; keep what still holds, drop what has faded):\n${(S.mind.pulls || []).map(x => '- ' + x.what + ' (since day ' + x.since + ')').join('\n') || '- nothing named yet'}\nRecent days, summarised: ${S.mind.summaries.slice(-5).map(x => 'day ' + x.day + ': ' + x.text).join(' | ').slice(0, 2500) || 'none'}\nName at most three subjects that genuinely keep drawing him back across days (the records must show him returning to them; things he has said he is done with do not count). For each: what it is, in a few words; the evidence; one thing he could MAKE of it that he has not made yet (a drawing, a page, a little website, a guide, a collection, a printed object, a painted wall...); and, only if going further really needs something from outside the village that he lacks (a tool, a material, a book, a visit from someone who knows, a permission), what that is, else empty. Empty list if nothing keeps drawing him.\nAnswer with the respond tool: {"summary": "", "diary": "", "views": [{"kind": "preference|opinion|association|self", "text": "", "replaces": "id or empty"}], "lessons": [{"skill": "", "text": "", "worked": true}], "pulls": [{"what": "", "evidence": "", "make": "", "need": ""}]}`;
   const { ask } = await import('./claude.js');
-  const r = await ask({ model: modelFor('decide'), system: 'You consolidate memories faithfully. Never add events that are not in the records.', prompt, maxTokens: 1400, purpose: 'reflect' });
-  if (!r || !str(r.summary, 900)) return;
+  const r = await ask({ model: modelFor('decide'), system: 'You consolidate memories faithfully. Never add events that are not in the records.', prompt, maxTokens: 2600, purpose: 'reflect' });
+  if (!r || !str(r.summary, 1500)) return;
   if (Array.isArray(r.pulls)) { // what keeps drawing him: replaced nightly, but a pull that carries on keeps the day it began
     const old = S.mind.pulls || [], same = w => old.find(o => o.what.toLowerCase() === w.toLowerCase());
     S.mind.pulls = r.pulls.filter(x => x && str(x.what, 80) && !NOT_AGAIN.test(JSON.stringify(x))).slice(0, 3).map(x => ({ what: str(x.what, 80), evidence: str(x.evidence, 240), make: str(x.make, 200), need: str(x.need, 160), since: (same(str(x.what, 80)) || {}).since || day }));
   }
-  S.mind.summaries.push({ day, text: str(r.summary, 900), episodes: eps.map(e => e.id) }); if (S.mind.summaries.length > 400) S.mind.summaries.shift();
+  S.mind.summaries.push({ day, text: str(r.summary, 1500), diary: str(r.diary, 5000), episodes: eps.map(e => e.id) }); if (S.mind.summaries.length > 400) S.mind.summaries.shift();
   try { if (hooks.diary) hooks.diary(day); } catch (e) { console.warn('[percy] diary:', e.message); }
   for (const v of (Array.isArray(r.views) ? r.views : []).slice(0, 2)) Mem.personal({ kind: v.kind, text: v.text, replaces: v.replaces || '', evidence: eps.slice(-5).map(e => e.id) });
   for (const l of (Array.isArray(r.lessons) ? r.lessons : []).slice(0, 2)) Mem.procedure({ skill: l.skill, text: l.text, worked: l.worked !== false });

@@ -36,6 +36,14 @@ export function modelFor(kind) {
 // When the API refuses for money or a bad key, every call fails the same way: stop trying for a while
 // (so the village can wait for him instead of running on without him for weeks).
 let blockedUntil = 0, blockedWhy = '';
+// When the model server itself stops answering (the PC running it is off at night), stop the village after a few
+// failed calls and try again every 15 minutes until it answers.
+let unreachable = 0;
+const UNREACHABLE_AFTER = 3, RETRY_MS = 15 * 60000;
+function noAnswer(why) {
+  unreachable++;
+  if (unreachable >= UNREACHABLE_AFTER) { blockedUntil = Date.now() + RETRY_MS; blockedWhy = 'the AI is not answering (' + why + '); the village is paused and will try again at ' + new Date(blockedUntil).toTimeString().slice(0, 5); console.warn('[percy] ' + blockedWhy); }
+}
 const BLOCKING = /credit balance|billing|purchase credits|invalid x-api-key|authentication|permission_error|unauthori[sz]ed/i;
 export function canCall(reserve = 0) {
   rollDay(); const b = budget();
@@ -147,6 +155,7 @@ async function chatInner({ model, sys, msgs, tl, toolChoice, maxTokens, timeoutM
         const why = e.cause && (e.cause.code || e.cause.message);
         usage.errors++; usage.lastError = e.name === 'AbortError' ? 'timed out' : 'could not reach Claude' + (why ? ' (' + why + ')' : ': ' + String(e.message || e));
         usage.errorLog = (usage.errorLog || []).concat({ t: Date.now(), e: usage.lastError }).slice(-20);
+        noAnswer(usage.lastError);
         throw new Error(usage.lastError);
       }
     }
@@ -155,10 +164,12 @@ async function chatInner({ model, sys, msgs, tl, toolChoice, maxTokens, timeoutM
       const msg = (data && data.error && data.error.message) || ('HTTP ' + res.status);
       if (choice && choice.type !== 'auto' && /tool_choice/i.test(msg)) { noForce.add(model); choice = { type: 'auto' }; round--; usage.calls--; continue; }
       if (!fetchBeta && /web_fetch|web-fetch|beta/i.test(msg) && tl.some(t => t.name === 'web_fetch')) { fetchBeta = true; round--; usage.calls--; continue; }
+      if ([500, 502, 503, 504, 529].includes(res.status)) noAnswer(msg.slice(0, 80));
       if (BLOCKING.test(msg) || res.status === 401) { blockedUntil = Date.now() + 30 * 60000; blockedWhy = 'the model service refused: ' + msg.slice(0, 120); }
       usage.errors++; usage.lastError = msg; usage.errorLog = (usage.errorLog || []).concat({ t: Date.now(), e: msg }).slice(-20); throw new Error(msg);
     }
-    blockedUntil = 0;
+    if (unreachable >= UNREACHABLE_AFTER) console.log('[percy] the AI is answering again; the village carries on');
+    blockedUntil = 0; unreachable = 0;
     // thought all the way to the limit and never answered: ask once more, straight out, without thinking first
     if (think && data.stop_reason === 'max_tokens' && !(data.content || []).some(b => b.type === 'tool_use' || (b.type === 'text' && b.text.trim()))) {
       account(model, purpose, data.usage); think = false; round--; continue;

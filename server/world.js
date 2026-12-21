@@ -493,9 +493,11 @@ export function receivePayment({ coins, from = '', message = '', code = '', amou
   const env = { id: uid(), coins, from: str(from, 40), message: str(message, 500), day: dayOf(S.t), collected: false, source, forShop: listing ? listing.id : '', forJob: job ? job.id : '', public: isPublic !== false };
   if (listing && !listing.sold) { listing.sold = true; listing.soldDay = dayOf(S.t); listing.buyer = env.from; env.forTitle = listing.title; const d = listing.kind === 'drawing' && S.drawings.find(x => x.id === listing.ref); if (d) { d.sold = true; d.onStall = false; } if (listing.kind === 'thing') S.inventory = S.inventory.filter(i => i.id !== listing.ref); }
   if (job) { job.paidReal = (job.paidReal || 0) + coins; env.forTitle = 'the order: ' + job.text.slice(0, 60); }
+  // the coins go straight into his purse; the envelope (with any note) still waits at the post office for him to read
+  env.paidIn = true; S.coins += coins; S.earned.real += coins;
   S.post.push(env); if (S.post.length > 120) S.post.shift();
   S.payments.push({ ref: str(ref, 80), day: dayOf(S.t), coins, amount: str(amount, 20), source, code, from: env.from }); if (S.payments.length > 300) S.payments.shift();
-  wlog('an envelope (' + coins + ' coins, ' + source + ') arrived at the post office'); bump();
+  wlog(coins + ' coins (' + source + ') went straight into his purse; the envelope waits at the post office'); bump();
   return { envelope: env, listing, job };
 }
 // a letter from the keeper (replies to his requests): it waits at the post office like any other post
@@ -504,11 +506,12 @@ export const postWaiting = () => S.post.some(p => !p.collected) || S.letters.som
 function collectPost() {
   const envs = S.post.filter(p => !p.collected), letters = S.letters.filter(l => !l.collected), orders = S.commissions.filter(c => c.status === 'posted');
   const facts = []; let coins = 0;
-  for (const e of envs) { e.collected = true; e.collectedDay = dayOf(S.t); coins += e.coins; }
+  let already = 0;
+  for (const e of envs) { e.collected = true; e.collectedDay = dayOf(S.t); if (e.paidIn) already += e.coins; else coins += e.coins; }
   S.coins += coins; S.earned.real += coins;
   for (const l of letters) { l.collected = true; l.collectedDay = dayOf(S.t); }
   for (const c of orders) { c.status = 'read'; c.readDay = dayOf(S.t); }
-  if (envs.length) facts.push(envs.length + ' envelope' + (envs.length > 1 ? 's' : '') + ' with ' + coins + ' coins in total');
+  if (envs.length) facts.push(envs.length + ' envelope' + (envs.length > 1 ? 's' : '') + ' for ' + (coins + already) + ' coins in total' + (already ? ' (' + already + ' of them already went into his purse when they were paid; these are the notes that came with them)' : ''));
   if (letters.length) facts.push(letters.length + ' letter' + (letters.length > 1 ? 's' : '') + ' from the keeper');
   if (orders.length) facts.push(orders.length + ' letter' + (orders.length > 1 ? 's' : '') + ' asking him to make something for coins');
   if (!facts.length) facts.push('there was no post');
